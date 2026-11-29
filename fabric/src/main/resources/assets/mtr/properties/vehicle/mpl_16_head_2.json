@@ -74,8 +74,9 @@
 				"UPPER_CASE",
 				"ALIGN_CENTER"
 			],
-			"displayType": "DESTINATION",
-			"displayDefaultText": "Not In Service"
+			"displayType": "TEMPLATE",
+			"displayDefaultText": "Not In Service",
+			"displayTemplateText": "%ROUTE_NAME%|%DESTINATION%"
 		}
 	],
 	"modelYOffset": 1
