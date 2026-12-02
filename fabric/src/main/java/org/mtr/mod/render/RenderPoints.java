@@ -7,6 +7,7 @@ import org.mtr.core.data.TransportMode;
 import org.mtr.libraries.it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import org.mtr.libraries.it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import org.mtr.mapping.holder.*;
+import org.mtr.mapping.mapper.GraphicsHolder;
 import org.mtr.mapping.mapper.OptimizedRenderer;
 import org.mtr.mod.Init;
 import org.mtr.mod.InitClient;
@@ -46,7 +47,10 @@ public final class RenderPoints {
 	private static final double TOE_GAP = 0.13;
 	private static final double RAIL_CENTRE = 0.752;
 	private static final double OWN_SLEEPERS_SPREAD = 0.3;
-	private static final double FROG_GAP = 0.3;
+	private static final double FROG_GAP = 0.6;
+	private static final double FROG_NOSE_START = 0.12;
+	private static final double FLANGEWAY = 0.09;
+	private static final double WING_LENGTH = 0.9;
 	private static final double MACHINE_SCALE = 0.75;
 	private static final double MACHINE_OFFSET = 1.05;
 	private static final String POINT_MACHINE_MODEL = "mtr:models/points/point_machine.obj";
@@ -467,7 +471,9 @@ public final class RenderPoints {
 								for (double along = bladeLength; along <= turnoutLength + 2; along += 0.1) {
 									final double difference = getCentre(a, along) + railA * RAIL_CENTRE - getCentre(b, along) - railB * RAIL_CENTRE;
 									if (!Double.isNaN(previous) && previous * difference < 0) {
-										crossings.add(new double[]{along, getCentre(a, along) + railA * RAIL_CENTRE});
+										final double slopeA = (getCentre(a, along + 0.5) - getCentre(a, along - 0.5));
+										final double slopeB = (getCentre(b, along + 0.5) - getCentre(b, along - 0.5));
+										crossings.add(new double[]{along, getCentre(a, along) + railA * RAIL_CENTRE, slopeA, slopeB});
 										break;
 									}
 									previous = difference;
@@ -497,25 +503,62 @@ public final class RenderPoints {
 		}
 
 		/**
-		 * A short frog nose of rail steel just past each crossing, where the two rails meet in a V.
+		 * A frog at each crossing, built from the rail style's own rail: the V-shaped nose where the two routes' rails meet
+		 * just past the crossing, and a wing rail on each side that runs from the approaching rail out along the other route,
+		 * leaving a flangeway gap between them.
 		 */
 		private void renderFrogs(ClientWorld clientWorld) {
 			final RailObjModel model = models.get(0);
+			final double y = nodeY + model.yOffset;
 			for (final double[] crossing : getCrossings()) {
-				final double along = crossing[0] + FROG_GAP + 0.3;
+				final double along = crossing[0];
 				final double lateral = crossing[1];
-				final double x = nodeX + fx * along + sx * lateral;
-				final double z = nodeZ + fz * along + sz * lateral;
-				final BlockPos blockPos = Init.newBlockPos(x, nodeY + 0.5, z);
+				final double[] slopes = {crossing[2], crossing[3]};
+				final double bisector = (slopes[0] + slopes[1]) / 2;
+				final BlockPos blockPos = Init.newBlockPos(nodeX + fx * along + sx * lateral, nodeY + 0.5, nodeZ + fz * along + sz * lateral);
 				final int light = LightmapTextureManager.pack(clientWorld.getLightLevel(LightType.getBlockMapped(), blockPos), clientWorld.getLightLevel(LightType.getSkyMapped(), blockPos));
-				MainRenderer.scheduleRender(model.texture, false, QueuedRenderLayer.EXTERIOR, (graphicsHolder, offset) -> model.rightRail.forEach(face -> face.draw(graphicsHolder, offset, corner -> {
-					final double[] nose = corner.clone();
-					// Narrow to a point at the front, like a cast frog nose
-					final double thickness = Math.max(0.2, Math.min(1, (corner[2] + 0.3) / 0.6));
-					nose[0] = (corner[0] - RAIL_CENTRE) * thickness;
-					return place(x, nodeY + model.yOffset, z, fx, fz, sx, sz, 0, nose, 0);
-				}, light)));
+				MainRenderer.scheduleRender(model.texture, false, QueuedRenderLayer.EXTERIOR, (graphicsHolder, offset) -> {
+					for (int i = 0; i < 2; i++) {
+						final double slope = slopes[i];
+						final double otherSlope = slopes[1 - i];
+						// Nose: this route's rail from just past the crossing point to the end of the gap, so the two form a V
+						drawRailPiece(graphicsHolder, offset, model, light, y, along + FROG_NOSE_START, lateral + slope * FROG_NOSE_START, along + FROG_GAP, lateral + slope * FROG_GAP, true);
+						// Wing rail: the rail approaching on this route's line, turned out alongside the other route's nose leg
+						final double outward = Math.signum(otherSlope - bisector) * FLANGEWAY;
+						final double startAlong = along - FROG_GAP;
+						final double kinkAlong = along;
+						final double endAlong = along + FROG_GAP + WING_LENGTH;
+						drawRailPiece(graphicsHolder, offset, model, light, y, startAlong, lateral - slope * FROG_GAP, kinkAlong, lateral + outward, false);
+						drawRailPiece(graphicsHolder, offset, model, light, y, kinkAlong, lateral + outward, endAlong, lateral + otherSlope * (FROG_GAP + WING_LENGTH) + outward, false);
+					}
+				});
 			}
+		}
+
+		/**
+		 * One straight piece of the style's rail between two points of the turnout frame (along, lateral).
+		 *
+		 * @param pointed narrow the piece to a point at its start, like a frog nose
+		 */
+		private void drawRailPiece(GraphicsHolder graphicsHolder, Vector3d offset, RailObjModel model, int light, double y, double along1, double lateral1, double along2, double lateral2, boolean pointed) {
+			final double x1 = nodeX + fx * along1 + sx * lateral1;
+			final double z1 = nodeZ + fz * along1 + sz * lateral1;
+			final double x2 = nodeX + fx * along2 + sx * lateral2;
+			final double z2 = nodeZ + fz * along2 + sz * lateral2;
+			final double length = Math.sqrt((x2 - x1) * (x2 - x1) + (z2 - z1) * (z2 - z1));
+			if (length < 0.05) {
+				return;
+			}
+			final double dirX = (x2 - x1) / length;
+			final double dirZ = (z2 - z1) / length;
+			final double centreX = (x1 + x2) / 2;
+			final double centreZ = (z1 + z2) / 2;
+			model.rightRail.forEach(face -> face.draw(graphicsHolder, offset, corner -> {
+				// The model's rail segment is 0.6 long; stretch it to the piece and centre it on the line
+				final double t = corner[2] / 0.6;
+				final double width = pointed ? Math.max(0.15, Math.min(1, t + 0.5)) : 1;
+				return place(centreX, y, centreZ, dirX, dirZ, -dirZ, dirX, 0, new double[]{(corner[0] - RAIL_CENTRE) * width, corner[1], t * length}, 0);
+			}, light));
 		}
 
 		/**
