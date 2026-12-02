@@ -92,7 +92,14 @@ public class BlockNode extends BlockWaterloggable implements DirectionHelper, Wa
 	}
 
 	public static void throwPoints(World world, BlockPos pos, int exit, @Nullable PlayerEntity playerEntity) {
-		Init.sendMessageC2S(OperationProcessor.THROW_POINTS, world.getServer(), world, new ThrowPoints(Init.blockPosToPosition(pos), exit), playerEntity == null ? null : throwPoints -> {
+		throwPoints(world, pos, exit, "", playerEntity);
+	}
+
+	/**
+	 * @param angle the direction of one set of points at this node, or empty to throw every set at the node
+	 */
+	public static void throwPoints(World world, BlockPos pos, int exit, String angle, @Nullable PlayerEntity playerEntity) {
+		Init.sendMessageC2S(OperationProcessor.THROW_POINTS, world.getServer(), world, new ThrowPoints(Init.blockPosToPosition(pos), exit, angle), playerEntity == null ? null : throwPoints -> {
 			switch (throwPoints.getResult()) {
 				case ThrowPoints.RESULT_SET_NORMAL:
 					playerEntity.sendMessage(TranslationProvider.GUI_MTR_POINTS_SET_NORMAL.getText(), true);
