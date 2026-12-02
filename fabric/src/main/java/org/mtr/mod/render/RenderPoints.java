@@ -515,7 +515,8 @@ public final class RenderPoints {
 				final double lateral = crossing[1];
 				final double[] slopes = {crossing[2], crossing[3]};
 				final double bisector = (slopes[0] + slopes[1]) / 2;
-				final BlockPos blockPos = Init.newBlockPos(nodeX + fx * along + sx * lateral, nodeY + 0.5, nodeZ + fz * along + sz * lateral);
+				final double frogLateral = lateral + getLateral(0, along);
+				final BlockPos blockPos = Init.newBlockPos(nodeX + fx * along + sx * frogLateral, nodeY + 0.5, nodeZ + fz * along + sz * frogLateral);
 				final int light = LightmapTextureManager.pack(clientWorld.getLightLevel(LightType.getBlockMapped(), blockPos), clientWorld.getLightLevel(LightType.getSkyMapped(), blockPos));
 				MainRenderer.scheduleRender(model.texture, false, QueuedRenderLayer.EXTERIOR, (graphicsHolder, offset) -> {
 					for (int i = 0; i < 2; i++) {
@@ -541,10 +542,13 @@ public final class RenderPoints {
 		 * @param pointed narrow the piece to a point at its start, like a frog nose
 		 */
 		private void drawRailPiece(GraphicsHolder graphicsHolder, Vector3d offset, RailObjModel model, int light, double y, double along1, double lateral1, double along2, double lateral2, boolean pointed) {
-			final double x1 = nodeX + fx * along1 + sx * lateral1;
-			final double z1 = nodeZ + fz * along1 + sz * lateral1;
-			final double x2 = nodeX + fx * along2 + sx * lateral2;
-			final double z2 = nodeZ + fz * along2 + sz * lateral2;
+			// Lateral positions are relative to the straight route, which may itself curve
+			final double worldLateral1 = lateral1 + getLateral(0, along1);
+			final double worldLateral2 = lateral2 + getLateral(0, along2);
+			final double x1 = nodeX + fx * along1 + sx * worldLateral1;
+			final double z1 = nodeZ + fz * along1 + sz * worldLateral1;
+			final double x2 = nodeX + fx * along2 + sx * worldLateral2;
+			final double z2 = nodeZ + fz * along2 + sz * worldLateral2;
 			final double length = Math.sqrt((x2 - x1) * (x2 - x1) + (z2 - z1) * (z2 - z1));
 			if (length < 0.05) {
 				return;
