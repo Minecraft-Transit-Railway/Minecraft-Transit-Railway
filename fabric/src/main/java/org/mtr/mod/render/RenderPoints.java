@@ -131,7 +131,7 @@ public final class RenderPoints {
 			}
 		}
 		if (closest != null) {
-			InitClient.REGISTRY_CLIENT.sendPacketToServer(new PacketThrowPoints(Init.positionToBlockPos(closest.points.position)));
+			InitClient.REGISTRY_CLIENT.sendPacketToServer(new PacketThrowPoints(Init.positionToBlockPos(closest.points.position), closest.points.angle.name()));
 		}
 	}
 
