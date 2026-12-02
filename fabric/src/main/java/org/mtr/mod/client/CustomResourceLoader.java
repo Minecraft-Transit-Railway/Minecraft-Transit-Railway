@@ -1,5 +1,7 @@
 package org.mtr.mod.client;
 
+import org.mtr.mod.render.RailObjModel;
+
 import org.apache.commons.io.IOUtils;
 import org.mtr.core.data.TransportMode;
 import org.mtr.core.tool.Utilities;
@@ -89,6 +91,7 @@ public class CustomResourceLoader {
 
 		final ObjectArrayList<SignResource> defaultSigns = new ObjectArrayList<>();
 
+		RailObjModel.clearCache();
 		final RailResource defaultRailResource = new RailResource(DEFAULT_RAIL_ID, "Default", RESOURCE_PROVIDER);
 		RAILS.add(defaultRailResource);
 		RAILS_CACHE.put(DEFAULT_RAIL_ID, defaultRailResource);
@@ -326,7 +329,7 @@ public class CustomResourceLoader {
 		}
 	}
 
-	private static String readResource(Identifier identifier) {
+	public static String readResource(Identifier identifier) {
 		final String identifierString = identifier.data.toString();
 		final String cache = RESOURCE_CACHE.get(identifierString);
 		if (cache == null) {
