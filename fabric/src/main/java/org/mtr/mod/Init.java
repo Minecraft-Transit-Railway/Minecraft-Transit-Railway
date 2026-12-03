@@ -86,6 +86,7 @@ public final class Init implements Utilities {
 		// Register packets
 		REGISTRY.setupPackets(new Identifier(MOD_ID, "packet"));
 		REGISTRY.registerPacket(PacketAddBalance.class, PacketAddBalance::new);
+		REGISTRY.registerPacket(PacketBlockRails.class, PacketBlockRails::new);
 		REGISTRY.registerPacket(PacketBroadcastRailActions.class, PacketBroadcastRailActions::new);
 		REGISTRY.registerPacket(PacketCheckRouteIdHasDisabledAnnouncements.class, PacketCheckRouteIdHasDisabledAnnouncements::new);
 		REGISTRY.registerPacket(PacketDeleteData.class, PacketDeleteData::new);
@@ -122,9 +123,9 @@ public final class Init implements Utilities {
 		// Register command
 		REGISTRY.registerCommand("mtr", commandBuilderMtr -> {
 			// Generate depot(s) by name
-			commandBuilderMtr.then("generate", commandBuilderGenerate -> depotOperationFromCommand(commandBuilderGenerate, DepotOperation.GENERATE));
+			commandBuilderMtr.then("generatePath", commandBuilderGenerate -> depotOperationFromCommand(commandBuilderGenerate, DepotOperation.GENERATE));
 			// Clear depot(s) by name
-			commandBuilderMtr.then("clear", commandBuilderClear -> depotOperationFromCommand(commandBuilderClear, DepotOperation.CLEAR));
+			commandBuilderMtr.then("clearVehicles", commandBuilderClear -> depotOperationFromCommand(commandBuilderClear, DepotOperation.CLEAR));
 			// Instant deploy depot(s) by name
 			commandBuilderMtr.then("instantDeploy", commandBuilderInstantDeploy -> depotOperationFromCommand(commandBuilderInstantDeploy, DepotOperation.INSTANT_DEPLOY));
 			// Force copy a world backup from one folder another
@@ -210,6 +211,11 @@ public final class Init implements Utilities {
 			if (isDedicatedServer && Config.getServer().forceShutDownStrayThreads()) {
 				StrayThreadManager.register(minecraftServer);
 			}
+
+			Main.CLIENT_NAME_RESOLVER = uuid -> {
+				final ServerPlayerEntity serverPlayerEntity = minecraftServer.getPlayerManager().getPlayer(uuid);
+				return serverPlayerEntity == null ? "" : serverPlayerEntity.getName().getString();
+			};
 		});
 
 		REGISTRY.eventRegistry.registerServerStopping(minecraftServer -> {
@@ -370,15 +376,21 @@ public final class Init implements Utilities {
 
 	private static void depotOperationFromCommand(CommandBuilder<?> commandBuilder, DepotOperation depotOperation) {
 		commandBuilder.permissionLevel(2);
-		commandBuilder.executes(contextHandler -> {
-			contextHandler.sendSuccess(depotOperation.translationHolderAll.key, true);
-			return depotOperationFromCommand(contextHandler.getWorld(), "", depotOperation);
+
+		commandBuilder.then("allDepots", innerCommandBuilder -> {
+			innerCommandBuilder.executes(contextHandler -> {
+				contextHandler.sendSuccess(depotOperation.translationHolderAll.key, true);
+				return depotOperationFromCommand(contextHandler.getWorld(), "", depotOperation);
+			});
 		});
-		commandBuilder.then("name", StringArgumentType.greedyString(), innerCommandBuilder -> innerCommandBuilder.executes(contextHandler -> {
-			final String filter = contextHandler.getString("name");
-			contextHandler.sendSuccess(depotOperation.translationHolderName.key, true, filter);
-			return depotOperationFromCommand(contextHandler.getWorld(), filter, depotOperation);
-		}));
+
+		commandBuilder.then("depot", innerCommandBuilder -> {
+			innerCommandBuilder.then("name", StringArgumentType.greedyString(), innerCommandBuilder2 -> innerCommandBuilder2.executes(contextHandler -> {
+				final String filter = contextHandler.getString("name");
+				contextHandler.sendSuccess(depotOperation.translationHolderName.key, true, filter);
+				return depotOperationFromCommand(contextHandler.getWorld(), filter, depotOperation);
+			}));
+		});
 	}
 
 	private static int depotOperationFromCommand(World world, String filter, DepotOperation depotOperation) {
