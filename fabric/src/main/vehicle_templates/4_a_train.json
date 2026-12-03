@@ -3,9 +3,15 @@
 		"lengths": [
 			25,
 			20,
+			9,
+			25,
+			20,
 			9
 		],
 		"name": [
+			"Normal",
+			"Small",
+			"Mini",
 			"Normal",
 			"Small",
 			"Mini"
@@ -13,9 +19,15 @@
 		"definition": [
 			"",
 			"_small",
+			"_mini",
+			"",
+			"_small",
 			"_mini"
 		],
 		"doors": [
+			"2",
+			"2",
+			"1",
 			"2",
 			"2",
 			"1"
@@ -23,12 +35,23 @@
 		"headtype": [
 			"",
 			"",
+			"_mini",
+			"",
+			"",
 			"_mini"
+		],
+		"livery": [
+			"",
+			"",
+			"",
+			"_tcl",
+			"_tcl",
+			"_tcl"
 		]
 	},
 	"vehicles": [
 		{
-			"id": "a_train_ael@definition@_trailer",
+			"id": "a_train_ael@livery@@definition@_trailer",
 			"name": "Airport Express CAF Train Trailer (@name@)",
 			"color": "008D8D",
 			"transportMode": "TRAIN",
@@ -45,19 +68,19 @@
 			"models": [
 				{
 					"modelResource": "mtr:models/vehicle/a_train.bbmodel",
-					"textureResource": "mtr:textures/vehicle/a_train_ael.png",
+					"textureResource": "mtr:textures/vehicle/a_train_ael@livery@.png",
 					"modelPropertiesResource": "mtr:properties/vehicle/a_train_ael_common.json",
 					"positionDefinitionsResource": "mtr:properties/definition/a_train_ael@definition@.json"
 				},
 				{
 					"modelResource": "mtr:models/vehicle/a_train.bbmodel",
-					"textureResource": "mtr:textures/vehicle/a_train_ael.png",
+					"textureResource": "mtr:textures/vehicle/a_train_ael@livery@.png",
 					"modelPropertiesResource": "mtr:properties/vehicle/a_train_ael_end_1.json",
 					"positionDefinitionsResource": "mtr:properties/definition/a_train_ael@definition@.json"
 				},
 				{
 					"modelResource": "mtr:models/vehicle/a_train.bbmodel",
-					"textureResource": "mtr:textures/vehicle/a_train_ael.png",
+					"textureResource": "mtr:textures/vehicle/a_train_ael@livery@.png",
 					"modelPropertiesResource": "mtr:properties/vehicle/a_train_ael_end_2.json",
 					"positionDefinitionsResource": "mtr:properties/definition/a_train_ael@definition@.json"
 				}
@@ -83,7 +106,7 @@
 			"bveSoundBaseResource": "a_train"
 		},
 		{
-			"id": "a_train_ael@definition@_cab_1",
+			"id": "a_train_ael@livery@@definition@_cab_1",
 			"name": "Airport Express CAF Train Cab (Forwards, @name@)",
 			"color": "008D8D",
 			"transportMode": "TRAIN",
@@ -100,19 +123,19 @@
 			"models": [
 				{
 					"modelResource": "mtr:models/vehicle/a_train.bbmodel",
-					"textureResource": "mtr:textures/vehicle/a_train_ael.png",
+					"textureResource": "mtr:textures/vehicle/a_train_ael@livery@.png",
 					"modelPropertiesResource": "mtr:properties/vehicle/a_train_ael_common.json",
 					"positionDefinitionsResource": "mtr:properties/definition/a_train_ael@definition@.json"
 				},
 				{
 					"modelResource": "mtr:models/vehicle/a_train.bbmodel",
-					"textureResource": "mtr:textures/vehicle/a_train_ael.png",
+					"textureResource": "mtr:textures/vehicle/a_train_ael@livery@.png",
 					"modelPropertiesResource": "mtr:properties/vehicle/a_train_ael_head_1@headtype@.json",
 					"positionDefinitionsResource": "mtr:properties/definition/a_train_ael@definition@.json"
 				},
 				{
 					"modelResource": "mtr:models/vehicle/a_train.bbmodel",
-					"textureResource": "mtr:textures/vehicle/a_train_ael.png",
+					"textureResource": "mtr:textures/vehicle/a_train_ael@livery@.png",
 					"modelPropertiesResource": "mtr:properties/vehicle/a_train_ael_end_2.json",
 					"positionDefinitionsResource": "mtr:properties/definition/a_train_ael@definition@.json"
 				}
@@ -138,7 +161,7 @@
 			"bveSoundBaseResource": "a_train"
 		},
 		{
-			"id": "a_train_ael@definition@_cab_2",
+			"id": "a_train_ael@livery@@definition@_cab_2",
 			"name": "Airport Express CAF Train Cab (Backwards, @name@)",
 			"color": "008D8D",
 			"transportMode": "TRAIN",
@@ -155,19 +178,19 @@
 			"models": [
 				{
 					"modelResource": "mtr:models/vehicle/a_train.bbmodel",
-					"textureResource": "mtr:textures/vehicle/a_train_ael.png",
+					"textureResource": "mtr:textures/vehicle/a_train_ael@livery@.png",
 					"modelPropertiesResource": "mtr:properties/vehicle/a_train_ael_common.json",
 					"positionDefinitionsResource": "mtr:properties/definition/a_train_ael@definition@.json"
 				},
 				{
 					"modelResource": "mtr:models/vehicle/a_train.bbmodel",
-					"textureResource": "mtr:textures/vehicle/a_train_ael.png",
+					"textureResource": "mtr:textures/vehicle/a_train_ael@livery@.png",
 					"modelPropertiesResource": "mtr:properties/vehicle/a_train_ael_end_1.json",
 					"positionDefinitionsResource": "mtr:properties/definition/a_train_ael@definition@.json"
 				},
 				{
 					"modelResource": "mtr:models/vehicle/a_train.bbmodel",
-					"textureResource": "mtr:textures/vehicle/a_train_ael.png",
+					"textureResource": "mtr:textures/vehicle/a_train_ael@livery@.png",
 					"modelPropertiesResource": "mtr:properties/vehicle/a_train_ael_head_2@headtype@.json",
 					"positionDefinitionsResource": "mtr:properties/definition/a_train_ael@definition@.json"
 				}
@@ -193,7 +216,7 @@
 			"bveSoundBaseResource": "a_train"
 		},
 		{
-			"id": "a_train_ael@definition@_cab_3",
+			"id": "a_train_ael@livery@@definition@_cab_3",
 			"name": "Airport Express CAF Train Cab (Double, @name@)",
 			"color": "008D8D",
 			"transportMode": "TRAIN",
@@ -210,19 +233,19 @@
 			"models": [
 				{
 					"modelResource": "mtr:models/vehicle/a_train.bbmodel",
-					"textureResource": "mtr:textures/vehicle/a_train_ael.png",
+					"textureResource": "mtr:textures/vehicle/a_train_ael@livery@.png",
 					"modelPropertiesResource": "mtr:properties/vehicle/a_train_ael_common.json",
 					"positionDefinitionsResource": "mtr:properties/definition/a_train_ael@definition@.json"
 				},
 				{
 					"modelResource": "mtr:models/vehicle/a_train.bbmodel",
-					"textureResource": "mtr:textures/vehicle/a_train_ael.png",
+					"textureResource": "mtr:textures/vehicle/a_train_ael@livery@.png",
 					"modelPropertiesResource": "mtr:properties/vehicle/a_train_ael_head_1@headtype@.json",
 					"positionDefinitionsResource": "mtr:properties/definition/a_train_ael@definition@.json"
 				},
 				{
 					"modelResource": "mtr:models/vehicle/a_train.bbmodel",
-					"textureResource": "mtr:textures/vehicle/a_train_ael.png",
+					"textureResource": "mtr:textures/vehicle/a_train_ael@livery@.png",
 					"modelPropertiesResource": "mtr:properties/vehicle/a_train_ael_head_2@headtype@.json",
 					"positionDefinitionsResource": "mtr:properties/definition/a_train_ael@definition@.json"
 				}
