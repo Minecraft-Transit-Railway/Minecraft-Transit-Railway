@@ -47,13 +47,21 @@
 			"_tcl",
 			"_tcl",
 			"_tcl"
+		],
+		"color": [
+			"008D8D",
+			"008D8D",
+			"008D8D",
+			"F69447",
+			"F69447",
+			"F69447"
 		]
 	},
 	"vehicles": [
 		{
 			"id": "a_train_ael@livery@@definition@_trailer",
 			"name": "Airport Express CAF Train Trailer (@name@)",
-			"color": "008D8D",
+			"color": "@color@",
 			"transportMode": "TRAIN",
 			"width": 2,
 			"couplingPadding1": 0,
@@ -108,7 +116,7 @@
 		{
 			"id": "a_train_ael@livery@@definition@_cab_1",
 			"name": "Airport Express CAF Train Cab (Forwards, @name@)",
-			"color": "008D8D",
+			"color": "@color@",
 			"transportMode": "TRAIN",
 			"width": 2,
 			"couplingPadding1": 2,
@@ -163,7 +171,7 @@
 		{
 			"id": "a_train_ael@livery@@definition@_cab_2",
 			"name": "Airport Express CAF Train Cab (Backwards, @name@)",
-			"color": "008D8D",
+			"color": "@color@",
 			"transportMode": "TRAIN",
 			"width": 2,
 			"couplingPadding1": 0,
@@ -218,7 +226,7 @@
 		{
 			"id": "a_train_ael@livery@@definition@_cab_3",
 			"name": "Airport Express CAF Train Cab (Double, @name@)",
-			"color": "008D8D",
+			"color": "@color@",
 			"transportMode": "TRAIN",
 			"width": 2,
 			"couplingPadding1": 2,
