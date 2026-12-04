@@ -255,6 +255,11 @@ public class RenderRails implements IGui {
 			} else {
 				final boolean flip = newStyle.endsWith("_2");
 				CustomResourceLoader.getRailById(RailResource.getIdWithoutDirection(newStyle), railResource -> renderWithinRenderDistance(rail, (blockPos, x1, z1, x2, z2, x3, z3, x4, z4, y1, y2) -> {
+					if (RenderPoints.isInTurnout(rail, (x1 + x3) / 2, (z1 + z3) / 2)) {
+						// Drawn by the turnout instead
+						renderType[1] = true;
+						return;
+					}
 					final int light = LightmapTextureManager.pack(clientWorld.getLightLevel(LightType.getBlockMapped(), blockPos), clientWorld.getLightLevel(LightType.getSkyMapped(), blockPos));
 					final double differenceX = x3 - x1;
 					final double differenceZ = z3 - z1;
