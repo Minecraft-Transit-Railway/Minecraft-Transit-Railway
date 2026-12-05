@@ -44,8 +44,8 @@ public final class RenderPoints {
 	/**
 	 * How far an open blade swings away at its tip, and how long its tip takes to reach full thickness (as in Real Train Mod).
 	 */
-	private static final double BLADE_OPEN = 0.3;
-	private static final double BLADE_INSET = 0.075;
+	private static final double BLADE_OPEN = 0.45;
+	private static final double BLADE_INSET = 0.07;
 	private static final double BLADE_TAPER = 1.5;
 	private static final double BLADE_TIP_FRACTION = 0.1;
 	private static final double RAIL_CENTRE = 0.752;
@@ -264,7 +264,7 @@ public final class RenderPoints {
 				final double sideways = ex * sx + ez * sz;
 				sides[exit] = exit == 0 || Math.abs(sideways) < 0.25 ? 0 : sideways > 0 ? 1 : -1;
 				if (exit > 0) {
-					final double relative = getLateral(exit, Double.MAX_VALUE) - getLateral(0, Double.MAX_VALUE);
+					final double relative = getSeparation(0, exit);
 					if (Math.abs(relative) >= 0.25) {
 						sides[exit] = relative > 0 ? 1 : -1;
 					}
@@ -300,13 +300,81 @@ public final class RenderPoints {
 		 * In a three-way turnout with both routes on one side, the middle route has a blade on each side.
 		 */
 		private boolean isBlade(int exit, double turnoutSide) {
-			final double centre = getCentre(exit, Double.MAX_VALUE);
 			for (int other = 0; other < sides.length; other++) {
-				if (other != exit && (getCentre(other, Double.MAX_VALUE) - centre) * turnoutSide > 0.25) {
+				if (other != exit && getSeparation(exit, other) * turnoutSide > 0.25) {
 					return true;
 				}
 			}
 			return false;
+		}
+
+		/**
+		 * How far route {@code other} lies to the side of route {@code exit} where the two are furthest apart. Not just at
+		 * their ends: two routes curving the same way can end the same distance out to the side (one further along) and
+		 * still leave the toe on different sides.
+		 */
+		private double getSeparation(int exit, int other) {
+			if (separations == null) {
+				separations = new double[centreLines.size()][centreLines.size()];
+				for (int i = 0; i < centreLines.size(); i++) {
+					for (int j = 0; j < centreLines.size(); j++) {
+						separations[i][j] = i == j ? 0 : measureSeparation(i, j);
+					}
+				}
+			}
+			return separations[exit][other];
+		}
+
+		@Nullable
+		private double[][] separations;
+
+		/**
+		 * @return how far along the turnout the first frog on this route's rail on this side begins (its approach), or
+		 * infinity if there is none
+		 */
+		private double getFirstFrogAlong(int exit, double turnoutSide) {
+			final RailLine rail = getRailLine(exit, turnoutSide);
+			double first = Double.MAX_VALUE;
+			for (final Frog frog : getFrogs()) {
+				if (frog.rails[0] == rail || frog.rails[1] == rail) {
+					first = Math.min(first, frog.pu - frog.approach);
+				}
+			}
+			return first;
+		}
+
+		/**
+		 * @return the route whose rail a blade on this side of route {@code exit} closes against (the nearest route on that
+		 * side), or {@code -1}
+		 */
+		private int getPartner(int exit, double turnoutSide) {
+			int partner = -1;
+			double nearest = Double.MAX_VALUE;
+			for (int other = 0; other < sides.length; other++) {
+				final double separation = other == exit ? 0 : getSeparation(exit, other) * turnoutSide;
+				if (separation > 0.25 && separation < nearest) {
+					nearest = separation;
+					partner = other;
+				}
+			}
+			return partner;
+		}
+
+		private double measureSeparation(int exit, int other) {
+			final double end = Math.max(lastAlong(exit), lastAlong(other));
+			double separation = 0;
+			for (double along = 0; along <= end + 0.25; along += 0.5) {
+				final double difference = getLateral(other, along) - getLateral(exit, along);
+				if (Math.abs(difference) > Math.abs(separation)) {
+					separation = difference;
+				}
+			}
+			return separation;
+		}
+
+		private double lastAlong(int exit) {
+			final ObjectArrayList<double[]> centreLine = centreLines.get(exit);
+			return centreLine.isEmpty() ? 0 : centreLine.get(centreLine.size() - 1)[0];
 		}
 
 		/**
@@ -473,7 +541,14 @@ public final class RenderPoints {
 							final double open = isBlade ? -turnoutSide * BLADE_OPEN * (1 - setAmounts[exitIndex]) : 0;
 							// Even when closed, the blade lies beside the rail it closes against rather than on top of it
 							final double inset = isBlade ? -turnoutSide * BLADE_INSET : 0;
-							final double halfLength = Math.max(2, lengths[exitIndex] / 2);
+							// The rail the blade closes against belongs to the route beside it, which pulls away from this route: the
+							// blade follows that rail and only eases back onto its own route towards the end of the blade
+							final int partner = isBlade ? getPartner(exitIndex, turnoutSide) : -1;
+							// Not into a frog on this rail: the frog is drawn where the rail really runs
+							final double contactLength = Math.max(0.5, Math.min(getFirstFrogAlong(exitIndex, turnoutSide) - bladeTip, Math.min(bladeLength, Math.max(2, lengths[exitIndex] / 2))));
+							// The blade's swing dies away by the middle of the route, or before a frog on this rail if that comes first,
+							// so it meets the frog's rails where they really run
+							final double halfLength = Math.max(bladeTip + 0.5, Math.min(Math.max(2, lengths[exitIndex] / 2), isBlade ? getFirstFrogAlong(exitIndex, turnoutSide) : Double.MAX_VALUE));
 							final double modelRailCentre = railSide * RAIL_CENTRE;
 							(railSide < 0 ? model.leftRail : model.rightRail).forEach(face -> face.draw(graphicsHolder, offset, corner -> {
 								final double[] tapered = corner.clone();
@@ -489,7 +564,7 @@ public final class RenderPoints {
 								final double[] placed = place(centreX, centreY, centreZ, segmentFx, segmentFz, segmentSx, segmentSz, slope, tapered, 0);
 								if (isBlade) {
 									final double along = (placed[0] - nodeX) * fx + (placed[2] - nodeZ) * fz;
-									final double amount = along > halfLength ? 0 : open * (1 - bladeSigmoid(along / halfLength)) + inset * (1 - along / halfLength);
+									final double amount = along > halfLength ? 0 : open * (1 - bladeSigmoid(along / halfLength)) + inset * (1 - along / halfLength) + (partner < 0 ? 0 : (getLateral(partner, along) - getLateral(exitIndex, along)) * (1 - smoothStep((along - bladeTip) / contactLength)));
 									placed[0] += sx * amount;
 									placed[2] += sz * amount;
 									// Sit the blade's foot just under the other rail's, so the two don't flicker where they overlap
