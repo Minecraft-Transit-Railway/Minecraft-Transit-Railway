@@ -44,12 +44,20 @@ public final class RenderPoints {
 	/**
 	 * How far an open blade swings away at its tip, and how long its tip takes to reach full thickness (as in Real Train Mod).
 	 */
-	private static final double BLADE_OPEN = 0.45;
+	// A real switch opens about 160 mm at the tip; a little more so it reads in game
+	private static final double BLADE_OPEN = 0.2;
 	private static final double BLADE_INSET = 0.07;
 	private static final double BLADE_TAPER = 1.5;
-	private static final double BLADE_TIP_FRACTION = 0.1;
+	/**
+	 * Every blade starts just past the toe, where its route parts from the stock rail; its heel is where its own route has
+	 * pulled a rail head and a flangeway clear of the stock rail. Blade length follows from the geometry, not from the
+	 * routes' total length.
+	 */
+	private static final double BLADE_TIP = 0.3;
+	private static final double HEEL_SPREAD = 0.25;
+	private static final double MIN_BLADE_LENGTH = 1;
+	private static final double MAX_BLADE_LENGTH = 12;
 	private static final double RAIL_CENTRE = 0.752;
-	private static final double OWN_SLEEPERS_SPREAD = 0.3;
 	/**
 	 * A frog replaces each crossing rail from this far before the crossing point to this far after it.
 	 * Its nose begins where its two legs are a rail head apart; the wing rails run past the nose and flare out at their ends.
@@ -71,8 +79,14 @@ public final class RenderPoints {
 	private static final double CHECK_OFFSET = 0.13;
 	private static final double MACHINE_SCALE = 0.75;
 	private static final double MACHINE_OFFSET = 1.05;
+	// How far a stretcher bar reaches past each blade
+	private static final double STRETCHER_OVERHANG = 0.08;
+	// The steel part of the point machine's texture
+	private static final float ROD_U1 = 0.52F;
+	private static final float ROD_V1 = 0.02F;
+	private static final float ROD_U2 = 0.73F;
+	private static final float ROD_V2 = 0.23F;
 	private static final String POINT_MACHINE_MODEL = "mtr:models/points/point_machine.obj";
-	private static final String POINT_MACHINE_ROD_MODEL = "mtr:models/points/point_machine_rod.obj";
 
 	/**
 	 * Work out which turnouts are drawn this frame. Call before {@link RenderRails#render()}.
@@ -212,11 +226,14 @@ public final class RenderPoints {
 		private final double[] lengths;
 		private final double[] setAmounts;
 		private final double turnoutLength;
-		private final double bladeLength;
 		/**
 		 * Blades start this far from the toe; before that only the rails that don't move are drawn.
 		 */
 		private final double bladeTip;
+		/**
+		 * The through route: the one that leaves the toe straightest. Its sleepers become the bearers, and the other routes are measured from it.
+		 */
+		private final int mainExit;
 		private final double machineSide;
 		private final double machineX;
 		private final double machineZ;
@@ -245,26 +262,36 @@ public final class RenderPoints {
 				points.exits.get(exit).railMath.render((x1, z1, x2, z2, x3, z3, x4, z4, y1, y2) -> {
 					final double x = (x1 + x3) / 2 - nodeX;
 					final double z = (z1 + z3) / 2 - nodeZ;
-					centreLine.add(new double[]{x * fx + z * fz, x * sx + z * sz});
+					centreLine.add(new double[]{x * fx + z * fz, x * sx + z * sz, (y1 + y2) / 2});
 				}, 0.5, 0, 0);
 				centreLine.sort((a, b) -> Double.compare(a[0], b[0]));
 				centreLines.add(centreLine);
 			}
+			int straightest = 0;
+			double straightestBend = Double.MAX_VALUE;
+			for (int exit = 0; exit < exitCount; exit++) {
+				final double along = Math.max(1, Math.min(6, lastAlong(exit)));
+				final double bend = Math.abs(getLateral(exit, along)) / along;
+				if (bend < straightestBend - 1E-3) {
+					straightestBend = bend;
+					straightest = exit;
+				}
+			}
+			mainExit = straightest;
 			sides = new double[exitCount];
 			spreads = new double[exitCount];
 			lengths = new double[exitCount];
 			setAmounts = new double[exitCount];
 			final double progress = smoothStep(points.getThrowProgress(millis));
 			double longest = 0;
-			double shortestBlade = Double.MAX_VALUE;
 			for (int exit = 0; exit < exitCount; exit++) {
 				final Position end = points.getExitEnd(exit);
 				final double ex = end.getX() + 0.5 - nodeX;
 				final double ez = end.getZ() + 0.5 - nodeZ;
 				final double sideways = ex * sx + ez * sz;
-				sides[exit] = exit == 0 || Math.abs(sideways) < 0.25 ? 0 : sideways > 0 ? 1 : -1;
-				if (exit > 0) {
-					final double relative = getSeparation(0, exit);
+				sides[exit] = exit == mainExit || Math.abs(sideways) < 0.25 ? 0 : sideways > 0 ? 1 : -1;
+				if (exit != mainExit) {
+					final double relative = getSeparation(mainExit, exit);
 					if (Math.abs(relative) >= 0.25) {
 						sides[exit] = relative > 0 ? 1 : -1;
 					}
@@ -272,21 +299,19 @@ public final class RenderPoints {
 				spreads[exit] = Math.abs(sideways);
 				lengths[exit] = Math.max(1, ex * fx + ez * fz);
 				setAmounts[exit] = (points.getCurrentExit() == exit ? 1 - progress : 0) + (points.getTargetExit() == exit ? progress : 0);
-				if (exit > 0) {
+				if (exit != mainExit) {
 					longest = Math.max(longest, findSpreadDistance(exit, SEPARATE_SLEEPERS_SPREAD));
-					shortestBlade = Math.min(shortestBlade, findSpreadDistance(exit, 0.6));
 				}
 			}
 			turnoutLength = Math.max(2, longest);
-			bladeLength = Math.max(4, Math.min(12, shortestBlade == Double.MAX_VALUE ? 6 : shortestBlade));
-			double shortestRoute = Double.MAX_VALUE;
-			for (int exit = 1; exit < exitCount; exit++) {
-				shortestRoute = Math.min(shortestRoute, lengths[exit]);
-			}
-			bladeTip = BLADE_TIP_FRACTION * (shortestRoute == Double.MAX_VALUE ? 10 : shortestRoute);
+			bladeTip = BLADE_TIP;
 
 			// The point machine goes on the side away from the first diverging route, unless something is in the way there
-			final double preferredSide = sides.length > 1 && sides[1] != 0 ? -sides[1] : 1;
+			double firstSide = 0;
+			for (int exit = 0; exit < exitCount && firstSide == 0; exit++) {
+				firstSide = sides[exit];
+			}
+			final double preferredSide = firstSide != 0 ? -firstSide : 1;
 			machineSide = isMachineSpaceFree(preferredSide) || !isMachineSpaceFree(-preferredSide) ? preferredSide : -preferredSide;
 			// Beside the blade tips, where its rods drive the blades
 			final double machineAlong = bladeTip + 0.3;
@@ -344,15 +369,17 @@ public final class RenderPoints {
 		}
 
 		/**
-		 * @return the route whose rail a blade on this side of route {@code exit} closes against (the nearest route on that
-		 * side), or {@code -1}
+		 * @return the route whose rail on this side is the stock rail a blade of route {@code exit} on this side closes
+		 * against, or {@code -1}. That is the nearest route on that side whose own rail there is not a blade: with two routes
+		 * on one side (a three-way turnout) both blades on that side close against the same outer stock rail, never against
+		 * each other.
 		 */
 		private int getPartner(int exit, double turnoutSide) {
 			int partner = -1;
 			double nearest = Double.MAX_VALUE;
 			for (int other = 0; other < sides.length; other++) {
 				final double separation = other == exit ? 0 : getSeparation(exit, other) * turnoutSide;
-				if (separation > 0.25 && separation < nearest) {
+				if (separation > 0.25 && separation < nearest && !isBlade(other, turnoutSide)) {
 					nearest = separation;
 					partner = other;
 				}
@@ -360,16 +387,72 @@ public final class RenderPoints {
 			return partner;
 		}
 
-		private double measureSeparation(int exit, int other) {
-			final double end = Math.max(lastAlong(exit), lastAlong(other));
-			double separation = 0;
-			for (double along = 0; along <= end + 0.25; along += 0.5) {
-				final double difference = getLateral(other, along) - getLateral(exit, along);
-				if (Math.abs(difference) > Math.abs(separation)) {
-					separation = difference;
+		/**
+		 * Where a blade's heel is: where its own route has pulled {@link #HEEL_SPREAD} clear of the stock rail, but always
+		 * short of the first frog on that rail, so a blade never runs into a crossing.
+		 */
+		private double getHeel(int exit, double turnoutSide) {
+			final int key = exit * 2 + (turnoutSide > 0 ? 1 : 0);
+			if (heels == null) {
+				heels = new double[sides.length * 2];
+				java.util.Arrays.fill(heels, Double.NaN);
+			}
+			if (Double.isNaN(heels[key])) {
+				final int partner = getPartner(exit, turnoutSide);
+				double clear = bladeTip + MAX_BLADE_LENGTH;
+				if (partner >= 0) {
+					for (double along = bladeTip; along < bladeTip + MAX_BLADE_LENGTH; along += 0.25) {
+						if (Math.abs(getLateral(exit, along) - getLateral(partner, along)) >= HEEL_SPREAD) {
+							clear = along;
+							break;
+						}
+					}
+				}
+				final double frog = getFirstFrogAlong(exit, turnoutSide) - 0.3;
+				heels[key] = Math.max(bladeTip + 0.5, Math.min(Math.max(bladeTip + MIN_BLADE_LENGTH, clear), frog));
+			}
+			return heels[key];
+		}
+
+		@Nullable
+		private double[] heels;
+
+		/**
+		 * The furthest any blade reaches: check rails stay beyond it
+		 */
+		private double getSwitchEnd() {
+			double end = bladeTip;
+			for (int exit = 0; exit < sides.length; exit++) {
+				for (int side = -1; side <= 1; side += 2) {
+					if (isBlade(exit, side)) {
+						end = Math.max(end, getHeel(exit, side));
+					}
 				}
 			}
-			return separation;
+			return end;
+		}
+
+		/**
+		 * Which side route {@code other} leaves route {@code exit} on, and how far apart they get. The side is where they
+		 * first part, and only where both routes still exist: beyond a route's end its last point would be compared with
+		 * wherever the longer route has wandered off to, which can lie on the other side.
+		 */
+		private double measureSeparation(int exit, int other) {
+			final double end = Math.min(lastAlong(exit), lastAlong(other));
+			double side = 0;
+			double furthest = 0;
+			for (double along = 0; along <= end; along += 0.25) {
+				final double difference = getLateral(other, along) - getLateral(exit, along);
+				if (side == 0 && Math.abs(difference) > 0.3) {
+					side = Math.signum(difference);
+				}
+				furthest = Math.max(furthest, Math.abs(difference));
+			}
+			if (side == 0) {
+				final double difference = getLateral(other, end) - getLateral(exit, end);
+				return difference;
+			}
+			return side * furthest;
 		}
 
 		private double lastAlong(int exit) {
@@ -407,6 +490,102 @@ public final class RenderPoints {
 			return Math.abs(getCentre(exit, distance));
 		}
 
+		/**
+		 * How far a blade is pushed sideways from where its own route's rail runs, modelled on a real flexible switch:
+		 * <ul>
+		 * <li>The stock rail (the rail of the route beside it) never moves and is never bent.</li>
+		 * <li>A closed blade is its own route's rail: it gives that route its gauge. Where the two routes still run together it
+		 * can't sit on the stock rail, so it lies tight inside it, a rail head's width in (the planed tip tucked under the
+		 * stock rail's head), until its own route has pulled away from the stock rail by that much.</li>
+		 * <li>An open blade is pushed inwards by the switch opening at the tip. The blade is clamped at its heel, so it bends
+		 * like a cantilever: the opening shrinks towards the heel and the blade meets its closure rail with no kink.</li>
+		 * <li>Both blades are joined by stretcher bars, so they always move together; the rods use this same offset.</li>
+		 * </ul>
+		 */
+		private double getBladeOffset(int exit, double turnoutSide, double along) {
+			final double nominal = getLateral(exit, along) + turnoutSide * RAIL_CENTRE;
+			double closed = nominal;
+			final int partner = getPartner(exit, turnoutSide);
+			if (partner >= 0) {
+				final double limit = getLateral(partner, along) + turnoutSide * RAIL_CENTRE - turnoutSide * BLADE_INSET;
+				if (turnoutSide * (closed - limit) > 0) {
+					closed = limit;
+				}
+			}
+			final double heel = getHeel(exit, turnoutSide);
+			final double u = Math.max(0, Math.min(1, (along - bladeTip) / (heel - bladeTip)));
+			final double bend = (1 - u) * (1 - u) * (2 + u) / 2;
+			final double open = -turnoutSide * BLADE_OPEN * (1 - setAmounts[exit]) * bend;
+			return closed - nominal + open;
+		}
+
+		/**
+		 * How much further a bearer of the through route reaches on one side. As on a real turnout, a bearer reaches under
+		 * every track that is still close to a track it already carries, so with two routes on one side it carries both until
+		 * each has moved a sleeper's length clear of the one inside it. A route under the bearers has no sleepers of its own.
+		 */
+		private double getBearerReach(double side, double along) {
+			final double[] spreadsOnSide = new double[sides.length];
+			int count = 0;
+			for (int exit = 0; exit < sides.length; exit++) {
+				if (exit != mainExit && sides[exit] == side) {
+					spreadsOnSide[count++] = getSpread(exit, along);
+				}
+			}
+			java.util.Arrays.sort(spreadsOnSide, 0, count);
+			double reach = 0;
+			for (int i = 0; i < count; i++) {
+				if (spreadsOnSide[i] - reach >= SEPARATE_SLEEPERS_SPREAD) {
+					break;
+				}
+				reach = Math.max(reach, spreadsOnSide[i]);
+			}
+			return reach;
+		}
+
+		private boolean isUnderBearers(int exit, double along) {
+			return exit == mainExit || getSpread(exit, along) <= getBearerReach(sides[exit], along) + 1E-6;
+		}
+
+		/**
+		 * Sideways position (turnout frame) of the middle of a blade's head
+		 */
+		private double getBladeLateral(int exit, double turnoutSide, double along) {
+			return getLateral(exit, along) + turnoutSide * RAIL_CENTRE + getBladeOffset(exit, turnoutSide, along);
+		}
+
+		/**
+		 * Height of the track at a point of the turnout, taken from the route running closest to it, so pieces on a route
+		 * that climbs or falls away from the others follow it
+		 */
+		private double getHeight(double along, double lateral) {
+			int closest = 0;
+			double closestDistance = Double.MAX_VALUE;
+			for (int exit = 0; exit < centreLines.size(); exit++) {
+				final double distance = Math.abs(getLateral(exit, along) - lateral);
+				if (distance < closestDistance) {
+					closestDistance = distance;
+					closest = exit;
+				}
+			}
+			final ObjectArrayList<double[]> centreLine = centreLines.isEmpty() ? null : centreLines.get(closest);
+			if (centreLine == null || centreLine.isEmpty()) {
+				return nodeY;
+			}
+			if (along <= centreLine.get(0)[0]) {
+				return centreLine.get(0)[2];
+			}
+			for (int i = 1; i < centreLine.size(); i++) {
+				final double[] next = centreLine.get(i);
+				if (along <= next[0]) {
+					final double[] previous = centreLine.get(i - 1);
+					final double t = next[0] - previous[0] < 1E-6 ? 0 : (along - previous[0]) / (next[0] - previous[0]);
+					return previous[2] + (next[2] - previous[2]) * t;
+				}
+			}
+			return centreLine.get(centreLine.size() - 1)[2];
+		}
+
 		private double getLateral(int exit, double along) {
 			final ObjectArrayList<double[]> centreLine = centreLines.get(exit);
 			if (centreLine.isEmpty()) {
@@ -428,8 +607,8 @@ public final class RenderPoints {
 
 		private double getMaxSpreadOnSide(double side, double distance) {
 			double spread = 0;
-			for (int exit = 1; exit < sides.length; exit++) {
-				if (sides[exit] == side) {
+			for (int exit = 0; exit < sides.length; exit++) {
+				if (exit != mainExit && sides[exit] == side) {
 					spread = Math.max(spread, getSpread(exit, distance));
 				}
 			}
@@ -487,7 +666,7 @@ public final class RenderPoints {
 				final Rail rail = points.exits.get(exit);
 				final RailObjModel model = models.get(exit);
 				final int exitIndex = exit;
-				final boolean straight = exit == 0;
+				final boolean straight = exit == mainExit;
 
 				rail.railMath.render((x1, z1, x2, z2, x3, z3, x4, z4, y1, y2) -> {
 					final double centreX = (x1 + x3) / 2;
@@ -514,11 +693,19 @@ public final class RenderPoints {
 						// Sleepers: the straight route's are lengthened into bearers under every track; a diverging route's are left out until it separates
 						// Sleepers follow each route's own rails. A diverging route's are left out only while it still lies on top of the
 						// straight route, and are raised slightly where the two overlap so they don't flicker.
-						final double spread = straight ? 0 : getSpread(exitIndex, centreAlong);
-						if (straight || spread >= OWN_SLEEPERS_SPREAD) {
+						// As on a real turnout: until the tracks are a sleeper's length apart, the straight route's sleepers are long
+						// bearers square to it, reaching under every track beside it; only after that does each route get its own
+						if (straight || !isUnderBearers(exitIndex, centreAlong)) {
 							final double lift = straight ? 0 : 0.003;
+							final double reachPositive = straight ? getBearerReach(1, centreAlong) : 0;
+							final double reachNegative = straight ? getBearerReach(-1, centreAlong) : 0;
 							model.sleeper.forEach(face -> face.draw(graphicsHolder, offset, corner -> {
-								final double[] placed = place(centreX, centreY, centreZ, segmentFx, segmentFz, segmentSx, segmentSz, slope, corner, 0);
+								final double[] stretched = corner.clone();
+								if (straight && corner[0] != 0) {
+									final double cornerSide = Math.signum(corner[0]);
+									stretched[0] += cornerSide * (cornerSide * localToTurnoutSide > 0 ? reachPositive : reachNegative);
+								}
+								final double[] placed = place(centreX, centreY, centreZ, segmentFx, segmentFz, segmentSx, segmentSz, slope, stretched, 0);
 								placed[1] += lift;
 								return placed;
 							}, light));
@@ -537,18 +724,6 @@ public final class RenderPoints {
 							if (isInFrogGap(exitIndex, turnoutSide, getCentreIndex(exitIndex, centreAlong))) {
 								continue;
 							}
-							// Swing towards this route's own centre, away from the rail it closes against
-							final double open = isBlade ? -turnoutSide * BLADE_OPEN * (1 - setAmounts[exitIndex]) : 0;
-							// Even when closed, the blade lies beside the rail it closes against rather than on top of it
-							final double inset = isBlade ? -turnoutSide * BLADE_INSET : 0;
-							// The rail the blade closes against belongs to the route beside it, which pulls away from this route: the
-							// blade follows that rail and only eases back onto its own route towards the end of the blade
-							final int partner = isBlade ? getPartner(exitIndex, turnoutSide) : -1;
-							// Not into a frog on this rail: the frog is drawn where the rail really runs
-							final double contactLength = Math.max(0.5, Math.min(getFirstFrogAlong(exitIndex, turnoutSide) - bladeTip, Math.min(bladeLength, Math.max(2, lengths[exitIndex] / 2))));
-							// The blade's swing dies away by the middle of the route, or before a frog on this rail if that comes first,
-							// so it meets the frog's rails where they really run
-							final double halfLength = Math.max(bladeTip + 0.5, Math.min(Math.max(2, lengths[exitIndex] / 2), isBlade ? getFirstFrogAlong(exitIndex, turnoutSide) : Double.MAX_VALUE));
 							final double modelRailCentre = railSide * RAIL_CENTRE;
 							(railSide < 0 ? model.leftRail : model.rightRail).forEach(face -> face.draw(graphicsHolder, offset, corner -> {
 								final double[] tapered = corner.clone();
@@ -564,7 +739,7 @@ public final class RenderPoints {
 								final double[] placed = place(centreX, centreY, centreZ, segmentFx, segmentFz, segmentSx, segmentSz, slope, tapered, 0);
 								if (isBlade) {
 									final double along = (placed[0] - nodeX) * fx + (placed[2] - nodeZ) * fz;
-									final double amount = along > halfLength ? 0 : open * (1 - bladeSigmoid(along / halfLength)) + inset * (1 - along / halfLength) + (partner < 0 ? 0 : (getLateral(partner, along) - getLateral(exitIndex, along)) * (1 - smoothStep((along - bladeTip) / contactLength)));
+									final double amount = getBladeOffset(exitIndex, turnoutSide, along);
 									placed[0] += sx * amount;
 									placed[2] += sz * amount;
 									// Sit the blade's foot just under the other rail's, so the two don't flicker where they overlap
@@ -733,7 +908,7 @@ public final class RenderPoints {
 			if (frogs == null) {
 				frogs = new ObjectArrayList<>();
 				final ObjectArrayList<RailLine> lines = getRailLines();
-				final double firstAlong = bladeTip + BLADE_TAPER;
+				final double firstAlong = bladeTip + 0.2;
 				for (int i = 0; i < lines.size(); i++) {
 					for (int j = i + 1; j < lines.size(); j++) {
 						final RailLine line1 = lines.get(i);
@@ -761,7 +936,8 @@ public final class RenderPoints {
 								final double pu = line1.u[a - 1] + au * t;
 								final double pv = line1.v[a - 1] + av * t;
 								final Frog frog = new Frog(line1, line2, line1.s[a - 1] + (line1.s[a] - line1.s[a - 1]) * t, line2.s[b - 1] + (line2.s[b] - line2.s[b - 1]) * r, pu, pv);
-								// Rails that only touch where the routes leave the toe together, or meet almost square, get no frog
+								// Every crossing past the blade tips is a frog. Rails that only touch where their routes leave the toe
+								// together meet at almost no angle, and rails meeting almost square get a plain crossing instead.
 								if (pu >= firstAlong && frog.sine > MIN_FROG_SINE && frog.sine < MAX_FROG_SINE) {
 									frogs.add(frog);
 								}
@@ -834,7 +1010,7 @@ public final class RenderPoints {
 		 * Lateral position of an exit's track centre at a distance along the turnout.
 		 */
 		private double getCentre(int exit, double along) {
-			return exit == 0 ? 0 : getLateral(exit, along) - getLateral(0, along);
+			return exit == mainExit ? 0 : getLateral(exit, along) - getLateral(mainExit, along);
 		}
 
 		/**
@@ -952,7 +1128,7 @@ public final class RenderPoints {
 
 		private boolean isCheckRailClear(RailLine checkLine, RailLine runningRail, double distance) {
 			final double[] point = checkLine.at(distance);
-			if (point[0] < bladeLength + 0.3) {
+			if (point[0] < getSwitchEnd() + 0.3) {
 				return false;
 			}
 			// Not where its own running rail is part of a frog
@@ -1012,37 +1188,120 @@ public final class RenderPoints {
 			final double dirZ = (z2 - z1) / length;
 			final double centreX = (x1 + x2) / 2;
 			final double centreZ = (z1 + z2) / 2;
+			final double h1 = getHeight(u1, v1) - nodeY;
+			final double h2 = getHeight(u2, v2) - nodeY;
+			final double centreY = y + (h1 + h2) / 2;
+			final double slope = (h2 - h1) / length;
 			model.rightRail.forEach(face -> face.draw(graphicsHolder, offset, corner -> {
 				// The model's rail segment is 0.6 long; stretch it to the piece and centre it on the line
 				final double t = corner[2] / 0.6;
 				final double width = pointed ? Math.max(0.15, Math.min(1, t + 0.5)) : 1;
-				return place(centreX, y, centreZ, dirX, dirZ, -dirZ, dirX, 0, new double[]{(corner[0] - RAIL_CENTRE) * width, corner[1] * heightScale, t * length}, 0);
+				return place(centreX, centreY, centreZ, dirX, dirZ, -dirZ, dirX, slope, new double[]{(corner[0] - RAIL_CENTRE) * width, corner[1] * heightScale, t * length}, 0);
 			}, light));
 		}
 
 		/**
-		 * The point machine stands beside the toe; its rods move with the blades of the first diverging route.
+		 * The point machine stands beside the toe. As on a real flexible switch, two stretcher bars lie low in the cribs
+		 * between the bearers and tie the two blades together, and a drive rod runs from the machine under the near stock
+		 * rail to the first of them. All of them sit at the blades' real positions, so they move exactly with the blades.
 		 */
 		private void renderPointMachine(ClientWorld clientWorld) {
 			final RailObjModel machine = RailObjModel.getWhole(POINT_MACHINE_MODEL);
-			final RailObjModel rods = RailObjModel.getWhole(POINT_MACHINE_ROD_MODEL);
-			if (machine == null || rods == null) {
+			if (machine == null) {
 				return;
 			}
-			final BlockPos blockPos = Init.newBlockPos(machineX, nodeY + 0.5, machineZ);
+			final double machineY = getHeight(bladeTip + 0.3, 0);
+			final BlockPos blockPos = Init.newBlockPos(machineX, machineY + 0.5, machineZ);
 			final int light = LightmapTextureManager.pack(clientWorld.getLightLevel(LightType.getBlockMapped(), blockPos), clientWorld.getLightLevel(LightType.getSkyMapped(), blockPos));
 			// Model +x points away from the track
 			final double awayX = sx * machineSide;
 			final double awayZ = sz * machineSide;
-			double setDiverging = 0;
-			for (int exit = 1; exit < setAmounts.length; exit++) {
-				setDiverging += setAmounts[exit];
+
+			// Every blade of the turnout: a stretcher bar ties them all, so they move as one (two on each side in a three-way turnout)
+			final ObjectArrayList<double[]> blades = new ObjectArrayList<>();
+			double firstHeel = Double.MAX_VALUE;
+			for (int exit = 0; exit < setAmounts.length; exit++) {
+				for (int side = -1; side <= 1; side += 2) {
+					if (isBlade(exit, side)) {
+						blades.add(new double[]{exit, side});
+						firstHeel = Math.min(firstHeel, getHeel(exit, side));
+					}
+				}
 			}
-			final double rodShift = BLADE_OPEN * 0.5 * Math.min(1, setDiverging);
+			final ObjectArrayList<double[]> boxes = new ObjectArrayList<>();
+			if (!blades.isEmpty()) {
+				final double machineAlong = bladeTip + 0.3;
+				// Only in cribs where every blade is already there and still short of its heel
+				final double first = getCrib(Math.max(machineAlong, bladeTip + 0.4));
+				final double second = getCrib(first + 1.5);
+				final double yOffset = models.get(mainExit).yOffset;
+				for (final double crib : new double[]{first, second}) {
+					if (crib <= bladeTip + 0.15 || crib >= firstHeel - 0.3 || crib != first && crib <= first) {
+						continue;
+					}
+					// The blades furthest out on each side (towards the machine, and away from it)
+					double nearMost = Double.NaN;
+					double farMost = Double.NaN;
+					for (final double[] blade : blades) {
+						final double lateral = getBladeLateral((int) blade[0], blade[1], crib);
+						if (Double.isNaN(nearMost) || (lateral - nearMost) * machineSide > 0) {
+							nearMost = lateral;
+						}
+						if (Double.isNaN(farMost) || (farMost - lateral) * machineSide > 0) {
+							farMost = lateral;
+						}
+					}
+					final double y = getHeight(crib, 0) + yOffset;
+					final double nearEnd = nearMost + machineSide * STRETCHER_OVERHANG;
+					// Stretcher bar from just outside the blades on one side to just outside those on the other, below the rail foot
+					boxes.add(new double[]{crib, nearEnd, farMost - machineSide * STRETCHER_OVERHANG, y + 0.035, y + 0.09, 0.035});
+					if (crib == first) {
+						// Drive rod: from the end of the stretcher out into the machine, a fixed length so it slides in and out of it
+						final double machineLateral = machineSide * (RAIL_CENTRE + MACHINE_OFFSET + getMaxSpreadOnSide(machineSide, machineAlong));
+						final double restingEnd = getLateral(mainExit, crib) + machineSide * (RAIL_CENTRE + STRETCHER_OVERHANG);
+						final double length = Math.max(0.2, Math.abs(machineLateral - restingEnd));
+						boxes.add(new double[]{crib, nearEnd, nearEnd + machineSide * length, y + 0.045, y + 0.08, 0.025});
+					}
+				}
+			}
+
 			MainRenderer.scheduleRender(machine.texture, false, QueuedRenderLayer.EXTERIOR, (graphicsHolder, offset) -> {
-				machine.sleeper.forEach(face -> face.draw(graphicsHolder, offset, corner -> place(machineX, nodeY, machineZ, fx, fz, awayX, awayZ, 0, new double[]{corner[0] * MACHINE_SCALE, corner[1] * MACHINE_SCALE, corner[2] * MACHINE_SCALE}, 0), light));
-				rods.sleeper.forEach(face -> face.draw(graphicsHolder, offset, corner -> place(machineX, nodeY, machineZ, fx, fz, awayX, awayZ, 0, corner, rodShift), light));
+				machine.sleeper.forEach(face -> face.draw(graphicsHolder, offset, corner -> place(machineX, machineY, machineZ, fx, fz, awayX, awayZ, 0, new double[]{corner[0] * MACHINE_SCALE, corner[1] * MACHINE_SCALE, corner[2] * MACHINE_SCALE}, 0), light));
+				boxes.forEach(box -> drawBox(graphicsHolder, offset, light, box[0] - box[5], box[0] + box[5], box[1], box[2], box[3], box[4]));
 			});
+		}
+
+		/**
+		 * The middle of the gap between two of the straight route's sleepers nearest to {@code along}
+		 */
+		private double getCrib(double along) {
+			final ObjectArrayList<double[]> sleepers = centreLines.get(mainExit);
+			double best = along;
+			double bestDistance = Double.MAX_VALUE;
+			for (int i = 1; i < sleepers.size(); i++) {
+				final double crib = (sleepers.get(i - 1)[0] + sleepers.get(i)[0]) / 2;
+				if (Math.abs(crib - along) < bestDistance) {
+					bestDistance = Math.abs(crib - along);
+					best = crib;
+				}
+			}
+			return best;
+		}
+
+		/**
+		 * A steel box square to the turnout, from along1 to along2 and lateral1 to lateral2, at absolute heights y1 to y2
+		 */
+		private void drawBox(GraphicsHolder graphicsHolder, Vector3d offset, int light, double along1, double along2, double lateral1, double lateral2, double y1, double y2) {
+			final double[][] p = new double[8][];
+			for (int i = 0; i < 8; i++) {
+				final double along = (i & 1) == 0 ? along1 : along2;
+				final double lateral = (i & 2) == 0 ? lateral1 : lateral2;
+				p[i] = new double[]{nodeX + fx * along + sx * lateral, (i & 4) == 0 ? y1 : y2, nodeZ + fz * along + sz * lateral};
+			}
+			final int[][] faces = {{4, 5, 7, 6}, {0, 2, 3, 1}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 4, 6, 2}, {1, 3, 7, 5}};
+			for (final int[] face : faces) {
+				RailObjModel.drawQuad(graphicsHolder, offset, p[face[0]], p[face[1]], p[face[2]], p[face[3]], ROD_U1, ROD_V1, ROD_U2, ROD_V2, light);
+			}
 		}
 
 		/**

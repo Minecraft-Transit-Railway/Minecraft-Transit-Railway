@@ -159,18 +159,7 @@ public final class RailObjModel {
 		 * @param transform maps a model corner (x across, y up, z along) to world coordinates
 		 */
 		public void draw(GraphicsHolder graphicsHolder, Vector3d offset, CornerTransform transform, int light) {
-			final double[] p1 = transform.apply(corners[0]);
-			final double[] p2 = transform.apply(corners[1]);
-			final double[] p3 = transform.apply(corners[2]);
-			final double[] p4 = transform.apply(corners[3]);
-			// Shade each face by its real direction, like the rail style's own model
-			final double ax = p2[0] - p1[0], ay = p2[1] - p1[1], az = p2[2] - p1[2];
-			final double bx = p4[0] - p1[0], by = p4[1] - p1[1], bz = p4[2] - p1[2];
-			final double nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
-			final Direction facing = getDirection(nx, ny, nz);
-			final Direction opposite = getDirection(-nx, -ny, -nz);
-			IDrawing.drawTexture(graphicsHolder, p1[0], p1[1], p1[2], p2[0], p2[1], p2[2], p3[0], p3[1], p3[2], p4[0], p4[1], p4[2], offset, u1, v1, u2, v2, facing, 0xFFFFFFFF, light);
-			IDrawing.drawTexture(graphicsHolder, p4[0], p4[1], p4[2], p3[0], p3[1], p3[2], p2[0], p2[1], p2[2], p1[0], p1[1], p1[2], offset, u1, v2, u2, v1, opposite, 0xFFFFFFFF, light);
+			drawQuad(graphicsHolder, offset, transform.apply(corners[0]), transform.apply(corners[1]), transform.apply(corners[2]), transform.apply(corners[3]), u1, v1, u2, v2, light);
 		}
 
 		private static Direction getDirection(double x, double y, double z) {
@@ -183,6 +172,19 @@ public final class RailObjModel {
 				return z >= 0 ? Direction.SOUTH : Direction.NORTH;
 			}
 		}
+	}
+
+	/**
+	 * Draw a quad seen from both sides, shaded by the direction it faces. Corners in the order (u1, v2), (u2, v2), (u2, v1), (u1, v1).
+	 */
+	public static void drawQuad(GraphicsHolder graphicsHolder, Vector3d offset, double[] p1, double[] p2, double[] p3, double[] p4, float u1, float v1, float u2, float v2, int light) {
+		final double ax = p2[0] - p1[0], ay = p2[1] - p1[1], az = p2[2] - p1[2];
+		final double bx = p4[0] - p1[0], by = p4[1] - p1[1], bz = p4[2] - p1[2];
+		final double nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+		final Direction facing = Face.getDirection(nx, ny, nz);
+		final Direction opposite = Face.getDirection(-nx, -ny, -nz);
+		IDrawing.drawTexture(graphicsHolder, p1[0], p1[1], p1[2], p2[0], p2[1], p2[2], p3[0], p3[1], p3[2], p4[0], p4[1], p4[2], offset, u1, v1, u2, v2, facing, 0xFFFFFFFF, light);
+		IDrawing.drawTexture(graphicsHolder, p4[0], p4[1], p4[2], p3[0], p3[1], p3[2], p2[0], p2[1], p2[2], p1[0], p1[1], p1[2], offset, u1, v2, u2, v1, opposite, 0xFFFFFFFF, light);
 	}
 
 	@FunctionalInterface
