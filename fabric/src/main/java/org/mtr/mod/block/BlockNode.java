@@ -2,6 +2,9 @@ package org.mtr.mod.block;
 
 import org.mtr.core.data.Rail;
 import org.mtr.core.data.TransportMode;
+import org.mtr.core.operation.ThrowPoints;
+import org.mtr.core.servlet.OperationProcessor;
+import org.mtr.libraries.it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import org.mtr.core.tool.Angle;
 import org.mtr.libraries.it.unimi.dsi.fastutil.objects.ObjectObjectImmutablePair;
 import org.mtr.mapping.holder.*;
@@ -21,6 +24,8 @@ import java.util.List;
 
 public class BlockNode extends BlockWaterloggable implements DirectionHelper, Waterloggable {
 
+	private static final LongOpenHashSet POWERED_NODES = new LongOpenHashSet();
+
 	public final TransportMode transportMode;
 
 	public static final BooleanProperty FACING = BooleanProperty.of("facing");
@@ -39,7 +44,13 @@ public class BlockNode extends BlockWaterloggable implements DirectionHelper, Wa
 	@Nonnull
 	@Override
 	public ActionResult onUse2(BlockState blockState, World world, BlockPos blockPos, PlayerEntity playerEntity, Hand hand, BlockHitResult hit) {
-		if (world.isClient() && playerEntity.isHolding(Items.BRUSH.get())) {
+		if (playerEntity.getMainHandStack().isEmpty() && hand == Hand.MAIN_HAND) {
+			// An empty hand throws the points at this node; the result is shown above the hotbar
+			if (!world.isClient()) {
+				throwPoints(world, blockPos, -1, playerEntity);
+			}
+			return ActionResult.SUCCESS;
+		} else if (world.isClient() && playerEntity.isHolding(Items.BRUSH.get())) {
 			final ObjectObjectImmutablePair<Rail, BlockPos> railAndBlockPos = MinecraftClientData.getInstance().getFacingRailAndBlockPos(false);
 			if (railAndBlockPos == null) {
 				return ActionResult.FAIL;
@@ -50,6 +61,64 @@ public class BlockNode extends BlockWaterloggable implements DirectionHelper, Wa
 		} else {
 			return ActionResult.FAIL;
 		}
+	}
+
+	/**
+	 * Redstone sets the points at this node: powered for the reverse position, unpowered for normal.
+	 * Only a change in power does anything, so a node next to nothing never overrides the trains.
+	 */
+	@Override
+	public void neighborUpdate2(BlockState state, World world, BlockPos pos, Block sourceBlock, BlockPos sourcePos, boolean notify) {
+		if (!world.isClient()) {
+			final boolean powered = isPowered(world, pos);
+			if (POWERED_NODES.contains(pos.asLong()) != powered) {
+				throwPoints(world, pos, powered ? 1 : 0, null);
+			}
+			if (powered) {
+				POWERED_NODES.add(pos.asLong());
+			} else {
+				POWERED_NODES.remove(pos.asLong());
+			}
+		}
+	}
+
+	private static boolean isPowered(World world, BlockPos pos) {
+		for (final Direction direction : Direction.values()) {
+			if (world.isEmittingRedstonePower(pos.offset(direction), direction)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	public static void throwPoints(World world, BlockPos pos, int exit, @Nullable PlayerEntity playerEntity) {
+		throwPoints(world, pos, exit, "", playerEntity);
+	}
+
+	/**
+	 * @param angle the direction of one set of points at this node, or empty to throw every set at the node
+	 */
+	public static void throwPoints(World world, BlockPos pos, int exit, String angle, @Nullable PlayerEntity playerEntity) {
+		Init.sendMessageC2S(OperationProcessor.THROW_POINTS, world.getServer(), world, new ThrowPoints(Init.blockPosToPosition(pos), exit, angle), playerEntity == null ? null : throwPoints -> {
+			switch (throwPoints.getResult()) {
+				case ThrowPoints.RESULT_SET_NORMAL:
+					playerEntity.sendMessage(TranslationProvider.GUI_MTR_POINTS_SET_NORMAL.getText(), true);
+					break;
+				case ThrowPoints.RESULT_SET_REVERSE:
+					if (throwPoints.getExitCount() > 2) {
+						playerEntity.sendMessage(TranslationProvider.GUI_MTR_POINTS_SET_ROUTE.getText(throwPoints.getResultExit() + 1, throwPoints.getExitCount()), true);
+					} else {
+						playerEntity.sendMessage(TranslationProvider.GUI_MTR_POINTS_SET_REVERSE.getText(), true);
+					}
+					break;
+				case ThrowPoints.RESULT_LOCKED:
+					playerEntity.sendMessage(TranslationProvider.GUI_MTR_POINTS_LOCKED.getText(), true);
+					break;
+				default:
+					playerEntity.sendMessage(TranslationProvider.GUI_MTR_POINTS_NO_POINTS.getText(), true);
+					break;
+			}
+		}, ThrowPoints.class);
 	}
 
 	@Nonnull
