@@ -142,32 +142,11 @@ public class RenderVehicles implements IGui {
 						} else if (vehicleResourceCache == null || !vehicle.getTransportMode().continuousMovement && vehicle.isMoving()) {
 							openDoorways = new ObjectArrayList<>();
 						} else {
-							final ObjectArrayList<Vector3d> doorHoldingPlayerOffsetPositions = new ObjectArrayList<>();
-							// Check if this player is holding doors
-							if (ridingCarNumber == carNumber && offsetVector != null) {
-								doorHoldingPlayerOffsetPositions.add(offsetVector);
-							}
-							// Check if other players are holding doors
-							vehicle.vehicleExtraData.iterateRidingEntities(vehicleRidingEntity -> {
-								if (vehicleRidingEntity.getRidingCar() == carNumber && !vehicleRidingEntity.uuid.equals(clientPlayerEntity.getUuid())) {
-									doorHoldingPlayerOffsetPositions.add(new Vector3d(vehicleRidingEntity.getX(), vehicleRidingEntity.getY(), vehicleRidingEntity.getZ()));
-								}
-							});
 							openDoorways = new ObjectArrayList<>();
 							vehicleResourceCache.doorways.forEach(doorway -> {
-								final double[] doorBlockedAmount = {0};
-								doorHoldingPlayerOffsetPositions.forEach(doorHoldingPlayerOffset -> {
-									final double thisDoorBlockedAmount = RenderVehicleHelper.getDoorBlockedAmount(doorway, doorHoldingPlayerOffset.getXMapped(), doorHoldingPlayerOffset.getYMapped(), doorHoldingPlayerOffset.getZMapped());
-									if (thisDoorBlockedAmount > 0 && doorHoldingPlayerOffset == offsetVector) {
-										VehicleRidingMovement.overrideDoors();
-									}
-									if (thisDoorBlockedAmount > doorBlockedAmount[0]) {
-										doorBlockedAmount[0] = thisDoorBlockedAmount;
-									}
-								});
-								final boolean canOpenDoors = RenderVehicleHelper.canOpenDoors(doorway, absoluteVehicleCarPositionAndRotation, Math.max(doorBlockedAmount[0], vehicle.persistentVehicleData.getDoorValue() * 2));
-								if ((doorBlockedAmount[0] > 0 || vehicle.persistentVehicleData.checkCanOpenDoors()) && canOpenDoors) {
-									openDoorways.add(new ObjectDoubleImmutablePair<>(doorway, doorBlockedAmount[0]));
+								final boolean canOpenDoors = RenderVehicleHelper.canOpenDoors(doorway, absoluteVehicleCarPositionAndRotation, vehicle.persistentVehicleData.getDoorValue() * 2);
+								if (vehicle.persistentVehicleData.checkCanOpenDoors() && canOpenDoors) {
+									openDoorways.add(new ObjectDoubleImmutablePair<>(doorway, 0));
 								}
 							});
 						}
