@@ -7,7 +7,8 @@ public enum RenderStage {
 	ALWAYS_ON_LIGHT(OptimizedModel.ShaderType.TRANSLUCENT_GLOWING),
 	INTERIOR(OptimizedModel.ShaderType.CUTOUT_BRIGHT),
 	INTERIOR_TRANSLUCENT(OptimizedModel.ShaderType.TRANSLUCENT_BRIGHT),
-	EXTERIOR(OptimizedModel.ShaderType.CUTOUT);
+	EXTERIOR(OptimizedModel.ShaderType.CUTOUT),
+	EXTERIOR_TRANSLUCENT(OptimizedModel.ShaderType.TRANSLUCENT);
 
 	public final OptimizedModel.ShaderType shaderType;
 

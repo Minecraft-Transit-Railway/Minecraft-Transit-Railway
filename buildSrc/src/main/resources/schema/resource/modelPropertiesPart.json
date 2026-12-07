@@ -23,7 +23,7 @@
 		},
 		"renderStage": {
 			"$ref": "RenderStage",
-			"typeScriptEnum": "LIGHT|ALWAYS_ON_LIGHT|INTERIOR|INTERIOR_TRANSLUCENT|EXTERIOR"
+			"typeScriptEnum": "LIGHT|ALWAYS_ON_LIGHT|INTERIOR|INTERIOR_TRANSLUCENT|EXTERIOR|EXTERIOR_TRANSLUCENT"
 		},
 		"type": {
 			"$ref": "PartType",
