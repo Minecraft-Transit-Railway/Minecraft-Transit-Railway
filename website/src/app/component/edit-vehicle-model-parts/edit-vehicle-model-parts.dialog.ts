@@ -111,7 +111,7 @@ export class EditVehicleModelPartsDialog {
 		this.data.model.parts.forEach(modelPropertiesPart => {
 			if (this.modelPartNames.includes(modelPropertiesPart.positionDefinition.name)) {
 				const isNormal = modelPropertiesPart.type === "NORMAL";
-				const isFloorDoorwayOrWeatherCover = modelPropertiesPart.type === "FLOOR" || modelPropertiesPart.type === "DOORWAY" || modelPropertiesPart.type === "WEATHER_COVER" || modelPropertiesPart.type === "WEATHER_COVER_FLOOR";
+				const isFloorDoorwayOrWeatherCover = modelPropertiesPart.type === "FLOOR" || modelPropertiesPart.type === "DOORWAY" || modelPropertiesPart.type === "WEATHER_COVER";
 				const isSeat = modelPropertiesPart.type === "SEAT";
 				if (isNormal && newData.showNormalParts || isFloorDoorwayOrWeatherCover && newData.showFloorsAndDoorways || isSeat && newData.showSeats || isDisplay(modelPropertiesPart) && newData.showDisplays) {
 					this.dataSource.push(modelPropertiesPart);

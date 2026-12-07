@@ -24,8 +24,8 @@ public final class VehicleWeatherCover {
 	public static boolean hasWeatherCoverAt(double x, double y, double z) {
 		refreshCache();
 
-		for (int i = 0; i < cachedWeatherCovers.size(); i++) {
-			if (cachedWeatherCovers.get(i).hasWeatherCoverAt(x, y, z)) {
+		for (final CachedWeatherCover cachedWeatherCover : cachedWeatherCovers) {
+			if (cachedWeatherCover.hasWeatherCoverAt(x, y, z)) {
 				return true;
 			}
 		}
@@ -91,8 +91,8 @@ public final class VehicleWeatherCover {
 			final double relativeX = relativePosition.getXMapped();
 			final double relativeY = relativePosition.getYMapped();
 			final double relativeZ = relativePosition.getZMapped();
-			for (int i = 0; i < weatherCoverBoxes.size(); i++) {
-				if (RenderVehicleHelper.isBelowWeatherCover(weatherCoverBoxes.get(i), relativeX, relativeY, relativeZ)) {
+			for (final Box weatherCoverBox : weatherCoverBoxes) {
+				if (RenderVehicleHelper.isBelowWeatherCover(weatherCoverBox, relativeX, relativeY, relativeZ)) {
 					return true;
 				}
 			}

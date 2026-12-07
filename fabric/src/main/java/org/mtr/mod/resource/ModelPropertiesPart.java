@@ -171,13 +171,6 @@ public final class ModelPropertiesPart extends ModelPropertiesPartSchema impleme
 				case WEATHER_COVER:
 					iteratePositions(positions, positionsFlipped, (x, y, z, flipped) -> mutableBox.getAll().forEach(box -> weatherCoverBoxes.add(addBox(box, x, y, z, flipped))));
 					break;
-				case WEATHER_COVER_FLOOR:
-					iteratePositions(positions, positionsFlipped, (x, y, z, flipped) -> mutableBox.getAll().forEach(box -> {
-						final Box newBox = addBox(box, x, y, z, flipped);
-						floors.add(newBox);
-						weatherCoverBoxes.add(newBox);
-					}));
-					break;
 			}
 		}));
 	}
