@@ -4,117 +4,121 @@ import org.junit.jupiter.api.Test;
 import org.mtr.core.serializer.JsonReader;
 import org.mtr.core.tool.Utilities;
 import org.mtr.libraries.it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
-import org.mtr.libraries.it.unimi.dsi.fastutil.objects.ObjectArraySet;
-import org.mtr.mapping.holder.Box;
+import org.mtr.libraries.it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import org.mtr.mapping.holder.Vector3d;
 
 import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 final class ObjModelRegionsTest {
 
+	private static final Vector3d UP = new Vector3d(0, 1, 0);
+
 	@Test
-	void preservesOpeningsAndIgnoresVerticalFaces() throws IOException {
+	void detectsSubPixelOpeningAndPreservesConcaveCorners() throws IOException {
 		final ObjModelRegions regions = load(
 				"o Roof Panels",
 				"g left",
 				"v 0 3 0", "v 1 3 0", "v 1 3 2", "v 0 3 2",
 				"f 1 2 3", "f 1 3 4",
 				"g right",
-				"v 2 3 0", "v 3 3 0", "v 3 3 2", "v 2 3 2",
+				"v 1.01 3 0", "v 3 3 0", "v 3 3 2", "v 1.01 3 2",
 				"f -4 -3 -2 -1",
-				"g wall",
-				"v 1 2 0", "v 1 2 2",
-				"f 2 3 10 9"
+				"o L-shaped panel",
+				"g concave",
+				"v 0 2 0", "v 3 2 0", "v 3 2 1", "v 1 2 1", "v 1 2 3", "v 0 2 3",
+				"f 9 10 11 12 13 14"
 		);
+		final List<VehicleMeshTriangle> cover = place(regions, "Roof Panels");
+		assertTrue(hitsRoof(cover, -.999, 1.5, -1));
+		assertFalse(hitsRoof(cover, -1.005, 1.5, -1));
+		assertTrue(hitsRoof(cover, -1.011, 1.5, -1));
+		assertFalse(hitsRoof(cover, -.999, 3.01, -1));
+		assertEquals(2, place(regions, "left").size());
+		assertTrue(place(regions, "missing").isEmpty());
 
-		final List<ObjModelRegions.Region> cover = regions.getRegions("Roof Panels", false);
-		assertEquals(2, cover.size());
-		assertEquals(1, cover.get(0).maxX);
-		assertEquals(2, cover.get(1).minX);
-		assertEquals(3, cover.get(1).y);
-		assertEquals(1, regions.getRegions("left", false).size());
-		assertTrue(regions.getRegions("wall", false).isEmpty());
-		assertTrue(regions.getRegions("missing", true).isEmpty());
+		final List<VehicleMeshTriangle> concave = place(regions, "concave");
+		assertTrue(hitsRoof(concave, -.5, 1.5, -2));
+		assertFalse(hitsRoof(concave, -1.01, 1.5, -2));
 	}
 
 	@Test
-	void floorsKeepFlatDecksAtTheirOwnHeightsAndWeatherCoverFollowsSlopes() throws IOException {
-		final ObjModelRegions regions = load(
-				"g decks",
-				"v 0 1 0", "v 2 1 0", "v 2 1 2", "v 0 1 2",
-				"v 0 2 0", "v 2 2 0", "v 2 2 2", "v 0 2 2",
-				"f 1 2 3 4", "f 8 7 6 5",
-				"g slope",
-				"v 0 3 0", "v 2 4 0", "v 2 4 2", "v 0 3 2",
-				"f 9 10 11 12"
-		);
+	void samplesContinuousSlopesAndRejectsPointsOutsideTheirEdges() throws IOException {
+		final VehicleMeshTriangle slope = place(load(
+				"g slope", "v 0 1 0", "v 2 3 0", "v 0 1 2", "f 1 2 3"
+		), "slope").get(0);
 
-		final List<ObjModelRegions.Region> floors = regions.getRegions("decks", true);
-		assertEquals(2, floors.size());
-		assertEquals(1, floors.get(0).y);
-		assertEquals(2, floors.get(1).y);
-		assertTrue(regions.getRegions("slope", true).isEmpty());
-		final List<ObjModelRegions.Region> cover = regions.getRegions("slope", false);
-		assertTrue(cover.size() > 1);
-		assertEquals(3, cover.get(0).y);
-		assertEquals(4, cover.get(cover.size() - 1).y);
+		assertEquals(1.2, slope.heightAt(-.2, -1.2), 1E-8);
+		assertEquals(1.21, slope.heightAt(-.21, -1.2), 1E-8);
+		assertTrue(Double.isNaN(slope.heightAt(-.502, -1.5)));
+		assertTrue(slope.intersectsRay(new Vector3d(-.45, 0, -.1), UP));
+		assertFalse(slope.intersectsRay(new Vector3d(-.45, 0, -.1), new Vector3d(0, 1, 1)));
+		final Vector3d edge = slope.closestFloorEdge(-1.4, 2, -1.4, .75);
+		assertNotNull(edge);
+		assertEquals(-1, edge.getXMapped(), 1E-8);
+		assertEquals(2, edge.getYMapped(), 1E-8);
+		assertEquals(-1, edge.getZMapped(), 1E-8);
 	}
 
 	@Test
-	void routesObjPartsToTheConfiguredRegionCollection() throws IOException {
+	void routesJsonPartsAndSkipsVerticalSurfacesForFloors() throws IOException {
 		final ObjModelRegions regions = load(
 				"g mesh",
-				"v 0 1 0", "v 2 1 0", "v 2 1 2", "v 0 1 2",
-				"f 1 2 3 4"
+				"v 0 1 0", "v 2 2 0", "v 2 2 2", "v 0 1 2", "f 1 2 3 4",
+				"v 0 0 0", "v 0 0 2", "f 1 4 6 5"
 		);
-		final ObjectArraySet<Box> floors = new ObjectArraySet<>();
-		final ObjectArraySet<Box> weatherCovers = new ObjectArraySet<>();
-
+		final ObjectArrayList<VehicleMeshTriangle> floors = new ObjectArrayList<>();
+		final ObjectArrayList<VehicleMeshTriangle> weatherCovers = new ObjectArrayList<>();
 		writePart("FLOOR", regions, floors, weatherCovers);
-		assertEquals(1, floors.size());
+		assertEquals(2, floors.size());
 		assertTrue(weatherCovers.isEmpty());
-
 		writePart("WEATHER_COVER", regions, floors, weatherCovers);
-		assertEquals(1, floors.size());
-		assertEquals(1, weatherCovers.size());
-
+		assertEquals(2, floors.size());
+		assertEquals(4, weatherCovers.size());
 		writePart("NORMAL", regions, floors, weatherCovers);
-		assertEquals(1, floors.size());
-		assertEquals(1, weatherCovers.size());
+		assertEquals(2, floors.size());
+		assertEquals(4, weatherCovers.size());
 	}
 
-	private static void writePart(String type, ObjModelRegions regions, ObjectArraySet<Box> floors, ObjectArraySet<Box> weatherCovers) {
+	@Test
+	void placesAnAsymmetricRegionWithObjOffsetsAndFlips() throws IOException {
+		final ObjModelRegions.Triangle source = load(
+				"g floor", "v 1 2 3", "v 3 2 3", "v 1 2 5", "f 1 2 3"
+		).getTriangles("floor").get(0);
+
+		final VehicleMeshTriangle normal = source.place(16, 8, 32, false, .25);
+		assertEquals(-4, normal.minX);
+		assertEquals(-2, normal.maxX);
+		assertEquals(1.75, normal.heightAt(-2.1, -1.1), 1E-8);
+		assertEquals(-3, normal.minZ);
+		assertEquals(-1, normal.maxZ);
+
+		final VehicleMeshTriangle flipped = source.place(-16, 8, 32, true, .25);
+		assertEquals(0, flipped.minX, 0);
+		assertEquals(2, flipped.maxX);
+		assertEquals(1.75, flipped.heightAt(.1, 1.1), 1E-8);
+		assertEquals(1, flipped.minZ);
+		assertEquals(3, flipped.maxZ);
+	}
+
+	private static boolean hitsRoof(List<VehicleMeshTriangle> triangles, double x, double y, double z) {
+		return triangles.stream().anyMatch(triangle -> triangle.intersectsRay(new Vector3d(x, y, z), UP));
+	}
+
+	private static List<VehicleMeshTriangle> place(ObjModelRegions regions, String name) {
+		return regions.getTriangles(name).stream().map(triangle -> triangle.place(0, 0, 0, false, 0)).collect(Collectors.toList());
+	}
+
+	private static void writePart(String type, ObjModelRegions regions, ObjectArrayList<VehicleMeshTriangle> floors, ObjectArrayList<VehicleMeshTriangle> weatherCovers) {
 		final String propertiesJson = "{\"parts\":[{\"type\":\"" + type + "\",\"names\":[\"mesh\"],\"positionDefinitions\":[\"origin\"]}]}";
 		final String positionsJson = "{\"positionDefinitions\":[{\"name\":\"origin\",\"positions\":[{\"x\":0,\"y\":0,\"z\":0}]}]}";
 		final ModelProperties properties = new ModelProperties(new JsonReader(Utilities.parseJson(propertiesJson)));
 		final PositionDefinitions positions = new PositionDefinitions(new JsonReader(Utilities.parseJson(positionsJson)));
 		properties.iterateParts(part -> part.writeCache(Collections.emptyMap(), positions, regions, floors, weatherCovers, new Object2ObjectOpenHashMap<>(), new Object2ObjectOpenHashMap<>(), properties.getModelYOffset()));
-	}
-
-	@Test
-	void placesAnAsymmetricRegionWithObjOffsetsAndFlips() throws IOException {
-		final ObjModelRegions.Region region = load(
-				"g floor",
-				"v 1 2 3", "v 3 2 3", "v 3 2 5", "v 1 2 5",
-				"f 1 2 3 4"
-		).getRegions("floor", true).get(0);
-
-		final Box normal = region.toBox(16, 8, 32, false, 0.25);
-		assertEquals(-4, normal.getMinXMapped());
-		assertEquals(-2, normal.getMaxXMapped());
-		assertEquals(1.75, normal.getMaxYMapped());
-		assertEquals(-3, normal.getMinZMapped());
-		assertEquals(-1, normal.getMaxZMapped());
-
-		final Box flipped = region.toBox(-16, 8, 32, true, 0.25);
-		assertEquals(0, flipped.getMinXMapped(), 0);
-		assertEquals(2, flipped.getMaxXMapped());
-		assertEquals(1.75, flipped.getMaxYMapped());
-		assertEquals(1, flipped.getMinZMapped());
-		assertEquals(3, flipped.getMaxZMapped());
 	}
 
 	private static ObjModelRegions load(String... lines) throws IOException {

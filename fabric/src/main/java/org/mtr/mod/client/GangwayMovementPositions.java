@@ -5,6 +5,7 @@ import org.mtr.mapping.holder.Box;
 import org.mtr.mapping.holder.Vector3d;
 import org.mtr.mod.render.PositionAndRotation;
 import org.mtr.mod.render.RenderVehicleHelper;
+import org.mtr.mod.resource.VehicleMeshTriangle;
 
 public class GangwayMovementPositions {
 
@@ -23,25 +24,43 @@ public class GangwayMovementPositions {
 	}
 
 	public void check(Box box) {
-		if (getMax) {
-			if (box.getMaxZMapped() > z) {
-				xMin = box.getMinXMapped();
-				xMinClamped = xMin + RenderVehicleHelper.HALF_PLAYER_WIDTH;
-				xMax = box.getMaxXMapped();
-				xMaxClamped = xMax - RenderVehicleHelper.HALF_PLAYER_WIDTH;
-				y = box.getMaxYMapped();
-				z = box.getMaxZMapped();
-			}
-		} else {
-			if (box.getMinZMapped() < z) {
-				xMin = box.getMinXMapped();
-				xMinClamped = xMin + RenderVehicleHelper.HALF_PLAYER_WIDTH;
-				xMax = box.getMaxXMapped();
-				xMaxClamped = xMax - RenderVehicleHelper.HALF_PLAYER_WIDTH;
-				y = box.getMaxYMapped();
-				z = box.getMinZMapped();
+		final double endZ = getMax ? box.getMaxZMapped() : box.getMinZMapped();
+		if (getMax ? endZ > z : endZ < z) {
+			setBounds(box.getMinXMapped(), box.getMaxXMapped(), box.getMaxYMapped(), endZ);
+		}
+	}
+
+	public void check(VehicleMeshTriangle triangle) {
+		final double endZ = getMax ? triangle.maxZ : triangle.minZ;
+		if (getMax ? endZ < z : endZ > z) {
+			return;
+		}
+		double minX = Double.POSITIVE_INFINITY;
+		double maxX = Double.NEGATIVE_INFINITY;
+		double maxY = Double.NEGATIVE_INFINITY;
+		for (final Vector3d vertex : new Vector3d[]{triangle.a, triangle.b, triangle.c}) {
+			if (Math.abs(vertex.getZMapped() - endZ) <= 1E-8) {
+				minX = Math.min(minX, vertex.getXMapped());
+				maxX = Math.max(maxX, vertex.getXMapped());
+				maxY = Math.max(maxY, vertex.getYMapped());
 			}
 		}
+		if (maxX - minX > 2 * RenderVehicleHelper.HALF_PLAYER_WIDTH && (endZ != z || maxX - minX > xMax - xMin)) {
+			setBounds(minX, maxX, maxY, endZ);
+		}
+	}
+
+	private void setBounds(double minX, double maxX, double height, double endZ) {
+		xMin = minX;
+		xMax = maxX;
+		xMinClamped = xMin + RenderVehicleHelper.HALF_PLAYER_WIDTH;
+		xMaxClamped = xMax - RenderVehicleHelper.HALF_PLAYER_WIDTH;
+		y = height;
+		z = endZ;
+	}
+
+	public boolean hasSpan() {
+		return xMaxClamped > xMinClamped;
 	}
 
 	public Box getBox() {

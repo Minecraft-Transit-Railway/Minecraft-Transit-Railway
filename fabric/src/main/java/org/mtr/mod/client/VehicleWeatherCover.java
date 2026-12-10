@@ -14,6 +14,7 @@ import org.mtr.mod.data.VehicleExtension;
 import org.mtr.mod.render.PositionAndRotation;
 import org.mtr.mod.render.RenderVehicleHelper;
 import org.mtr.mod.resource.VehicleResourceCache;
+import org.mtr.mod.resource.VehicleMeshTriangle;
 
 public final class VehicleWeatherCover {
 
@@ -59,15 +60,15 @@ public final class VehicleWeatherCover {
 		final VehicleCar vehicleCar = vehicleCarAndPosition.left();
 		final VehicleResourceCache[] vehicleResourceCache = {null};
 		CustomResourceLoader.getVehicleById(vehicle.getTransportMode(), vehicleCar.getVehicleId(), vehicleResourceDetails -> vehicleResourceCache[0] = vehicleResourceDetails.left().getCachedVehicleResource(carNumber, vehicle.vehicleExtraData.immutableVehicleCars.size(), false));
-		if (vehicleResourceCache[0] == null || vehicleResourceCache[0].weatherCoverBoxes.isEmpty()) {
+		if (vehicleResourceCache[0] == null || (vehicleResourceCache[0].weatherCoverBoxes.isEmpty() && vehicleResourceCache[0].meshWeatherCovers.isEmpty())) {
 			return;
 		}
 
 		final ObjectArrayList<PositionAndRotation> bogiePositions = new ObjectArrayList<>();
 		vehicleCarAndPosition.right().forEach(bogiePositionPair -> bogiePositions.add(new PositionAndRotation(bogiePositionPair.left(), bogiePositionPair.right(), true)));
 		final PositionAndRotation positionAndRotation = new PositionAndRotation(bogiePositions, vehicleCar, vehicle.getTransportMode().hasPitchAscending || vehicle.getTransportMode().hasPitchDescending);
-		final double longestDimension = vehicle.persistentVehicleData.longestDimensions[carNumber] + WEATHER_COVER_CHECK_PADDING;
-		cachedWeatherCovers.add(new CachedWeatherCover(positionAndRotation, longestDimension, vehicleResourceCache[0].weatherCoverBoxes));
+		final double longestDimension = Math.max(vehicle.persistentVehicleData.longestDimensions[carNumber], vehicleResourceCache[0].meshWeatherCoverRadius) + WEATHER_COVER_CHECK_PADDING;
+		cachedWeatherCovers.add(new CachedWeatherCover(positionAndRotation, longestDimension, vehicleResourceCache[0].weatherCoverBoxes, vehicleResourceCache[0].meshWeatherCovers));
 	}
 
 	private static final class CachedWeatherCover {
@@ -75,11 +76,16 @@ public final class VehicleWeatherCover {
 		private final PositionAndRotation positionAndRotation;
 		private final double longestDimension;
 		private final ObjectImmutableList<Box> weatherCoverBoxes;
+		private final ObjectImmutableList<VehicleMeshTriangle> meshWeatherCovers;
+		private final Vector3d rainRayDirection;
 
-		private CachedWeatherCover(PositionAndRotation positionAndRotation, double longestDimension, ObjectImmutableList<Box> weatherCoverBoxes) {
+		private CachedWeatherCover(PositionAndRotation positionAndRotation, double longestDimension, ObjectImmutableList<Box> weatherCoverBoxes, ObjectImmutableList<VehicleMeshTriangle> meshWeatherCovers) {
 			this.positionAndRotation = positionAndRotation;
 			this.longestDimension = longestDimension;
 			this.weatherCoverBoxes = weatherCoverBoxes;
+			this.meshWeatherCovers = meshWeatherCovers;
+			// Rain is vertical in world space, including when the car is pitched.
+			rainRayDirection = positionAndRotation.transformBackwards(new Vector3d(0, 1, 0), Vector3d::rotateX, Vector3d::rotateY, (vector, dx, dy, dz) -> vector);
 		}
 
 		private boolean hasWeatherCoverAt(double x, double y, double z) {
@@ -97,7 +103,15 @@ public final class VehicleWeatherCover {
 				}
 			}
 
-			return false;
+			if (meshWeatherCovers.isEmpty()) {
+				return false;
+			}
+			final Vector3d origin = relativePosition.add(
+					rainRayDirection.getXMapped() * RenderVehicleHelper.WEATHER_COVER_HEAD_Y_OFFSET,
+					rainRayDirection.getYMapped() * RenderVehicleHelper.WEATHER_COVER_HEAD_Y_OFFSET,
+					rainRayDirection.getZMapped() * RenderVehicleHelper.WEATHER_COVER_HEAD_Y_OFFSET
+			);
+			return meshWeatherCovers.stream().anyMatch(triangle -> triangle.intersectsRay(origin, rainRayDirection));
 		}
 	}
 

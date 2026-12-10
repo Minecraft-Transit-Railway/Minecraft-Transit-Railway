@@ -26,6 +26,8 @@ public final class DynamicVehicleModel extends EntityModelExtension<EntityAbstra
 	private final ObjectArraySet<Box> floors = new ObjectArraySet<>();
 	private final ObjectArraySet<Box> doorways = new ObjectArraySet<>();
 	private final ObjectArraySet<Box> weatherCoverBoxes = new ObjectArraySet<>();
+	private final ObjectArrayList<VehicleMeshTriangle> meshFloors = new ObjectArrayList<>();
+	private final ObjectArrayList<VehicleMeshTriangle> meshWeatherCovers = new ObjectArrayList<>();
 	private final Object2ObjectOpenHashMap<PartCondition, Object2ObjectOpenHashMap<RenderStage, OptimizedModelWrapper.MaterialGroupWrapper>> materialGroupsForPartConditionAndRenderStage = new Object2ObjectOpenHashMap<>();
 	private final Object2ObjectOpenHashMap<PartCondition, Object2ObjectOpenHashMap<RenderStage, OptimizedModelWrapper.MaterialGroupWrapper>> materialGroupsForPartConditionAndRenderStageDoorsClosed = new Object2ObjectOpenHashMap<>();
 	private final Object2ObjectOpenHashMap<PartCondition, Object2ObjectOpenHashMap<RenderStage, ObjectArrayList<OptimizedModelWrapper.ObjModelWrapper>>> objModelsForPartConditionAndRenderStage = new Object2ObjectOpenHashMap<>();
@@ -76,7 +78,7 @@ public final class DynamicVehicleModel extends EntityModelExtension<EntityAbstra
 		modelProperties.addPartsIfEmpty(nameToObjModels.keySet());
 		this.texture = texture;
 		this.modelProperties = modelProperties;
-		modelProperties.iterateParts(modelPropertiesPart -> modelPropertiesPart.writeCache(nameToObjModels, positionDefinitions, objRegions, floors, weatherCoverBoxes, objModelsForPartConditionAndRenderStage, objModelsForPartConditionAndRenderStageDoorsClosed, modelProperties.getModelYOffset()));
+		modelProperties.iterateParts(modelPropertiesPart -> modelPropertiesPart.writeCache(nameToObjModels, positionDefinitions, objRegions, meshFloors, meshWeatherCovers, objModelsForPartConditionAndRenderStage, objModelsForPartConditionAndRenderStageDoorsClosed, modelProperties.getModelYOffset()));
 		testDoors(id);
 	}
 
@@ -114,6 +116,11 @@ public final class DynamicVehicleModel extends EntityModelExtension<EntityAbstra
 		materialGroupsForPartConditionAndRenderStageDoorsClosed.clear();
 		objModelsForPartConditionAndRenderStage.clear();
 		objModelsForPartConditionAndRenderStageDoorsClosed.clear();
+	}
+
+	public void writeMeshRegions(ObjectArrayList<VehicleMeshTriangle> floors, ObjectArrayList<VehicleMeshTriangle> weatherCovers) {
+		floors.addAll(meshFloors);
+		weatherCovers.addAll(meshWeatherCovers);
 	}
 
 	/**

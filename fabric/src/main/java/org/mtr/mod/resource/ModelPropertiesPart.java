@@ -183,8 +183,8 @@ public final class ModelPropertiesPart extends ModelPropertiesPartSchema impleme
 			Map<String, OptimizedModel.ObjModel> nameToObjModels,
 			PositionDefinitions positionDefinitionsObject,
 			@Nullable ObjModelRegions objRegions,
-			ObjectArraySet<Box> floors,
-			ObjectArraySet<Box> weatherCoverBoxes,
+			ObjectArrayList<VehicleMeshTriangle> meshFloors,
+			ObjectArrayList<VehicleMeshTriangle> meshWeatherCovers,
 			Object2ObjectOpenHashMap<PartCondition, Object2ObjectOpenHashMap<RenderStage, ObjectArrayList<OptimizedModelWrapper.ObjModelWrapper>>> objModelsForPartConditionAndRenderStage,
 			Object2ObjectOpenHashMap<PartCondition, Object2ObjectOpenHashMap<RenderStage, ObjectArrayList<OptimizedModelWrapper.ObjModelWrapper>>> objModelsForPartConditionAndRenderStageDoorsClosed,
 			double modelYOffset
@@ -192,11 +192,16 @@ public final class ModelPropertiesPart extends ModelPropertiesPartSchema impleme
 		if (isObjRegion()) {
 			if (objRegions != null) {
 				final boolean floor = type == PartType.FLOOR;
-				final ObjectArraySet<Box> destination = floor ? floors : weatherCoverBoxes;
+				final ObjectArrayList<VehicleMeshTriangle> destination = floor ? meshFloors : meshWeatherCovers;
 				names.forEach(name -> {
-					final Iterable<ObjModelRegions.Region> regions = objRegions.getRegions(name, floor);
+					final Iterable<ObjModelRegions.Triangle> triangles = objRegions.getTriangles(name);
 					positionDefinitions.forEach(positionDefinitionName -> positionDefinitionsObject.getPositionDefinition(positionDefinitionName, (positions, positionsFlipped) ->
-							iteratePositions(positions, positionsFlipped, (x, y, z, flipped) -> regions.forEach(region -> destination.add(region.toBox(x, y, z, flipped, modelYOffset))))));
+							iteratePositions(positions, positionsFlipped, (x, y, z, flipped) -> triangles.forEach(source -> {
+								final VehicleMeshTriangle triangle = source.place(x, y, z, flipped, modelYOffset);
+								if (!floor || triangle.hasFloorProjection()) {
+									destination.add(triangle);
+								}
+							}))));
 				});
 			}
 			return;
