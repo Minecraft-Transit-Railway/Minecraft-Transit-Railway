@@ -109,9 +109,7 @@ export class EditVehicleModelPartsDialog {
 		let showDisplayColumns = false;
 		const newData = this.formGroup.getRawValue();
 		this.data.model.parts.forEach(modelPropertiesPart => {
-			const {positionDefinition: {name}, type} = modelPropertiesPart;
-			const isObjRegion = this.data.model.modelResource.endsWith(".obj") && (type === "FLOOR" || type === "WEATHER_COVER");
-			if (name && (isObjRegion || this.modelPartNames.includes(name))) {
+			if (this.modelPartNames.includes(modelPropertiesPart.positionDefinition.name)) {
 				const isNormal = modelPropertiesPart.type === "NORMAL";
 				const isFloorDoorwayOrWeatherCover = modelPropertiesPart.type === "FLOOR" || modelPropertiesPart.type === "DOORWAY" || modelPropertiesPart.type === "WEATHER_COVER";
 				const isSeat = modelPropertiesPart.type === "SEAT";

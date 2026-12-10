@@ -87,9 +87,11 @@ final class ObjModelRegionsTest {
 	}
 
 	private static void writePart(String type, ObjModelRegions regions, ObjectArraySet<Box> floors, ObjectArraySet<Box> weatherCovers) {
-		final String json = "{\"type\":\"" + type + "\",\"names\":[\"mesh\"],\"positionDefinitions\":[\"\"]}";
-		final ModelPropertiesPart part = new ModelPropertiesPart(new JsonReader(Utilities.parseJson(json)));
-		part.writeCache(Collections.emptyMap(), new PositionDefinitions(), regions, floors, weatherCovers, new Object2ObjectOpenHashMap<>(), new Object2ObjectOpenHashMap<>(), 0);
+		final String propertiesJson = "{\"parts\":[{\"type\":\"" + type + "\",\"names\":[\"mesh\"],\"positionDefinitions\":[\"origin\"]}]}";
+		final String positionsJson = "{\"positionDefinitions\":[{\"name\":\"origin\",\"positions\":[{\"x\":0,\"y\":0,\"z\":0}]}]}";
+		final ModelProperties properties = new ModelProperties(new JsonReader(Utilities.parseJson(propertiesJson)));
+		final PositionDefinitions positions = new PositionDefinitions(new JsonReader(Utilities.parseJson(positionsJson)));
+		properties.iterateParts(part -> part.writeCache(Collections.emptyMap(), positions, regions, floors, weatherCovers, new Object2ObjectOpenHashMap<>(), new Object2ObjectOpenHashMap<>(), properties.getModelYOffset()));
 	}
 
 	@Test

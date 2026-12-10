@@ -170,11 +170,6 @@ export class EditVehicleModelPartDialog {
 		return this.formGroup.getRawValue().type === "DISPLAY";
 	}
 
-	isObjRegion(): boolean {
-		const type = this.formGroup.controls.type.value;
-		return this.data.model.modelResource.endsWith(".obj") && (type === "FLOOR" || type === "WEATHER_COVER");
-	}
-
 	isNormal() {
 		return this.formGroup.getRawValue().type === "NORMAL";
 	}
