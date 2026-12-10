@@ -4,11 +4,20 @@
 		<div>General</div>
 		<mat-form-field subscriptSizing="dynamic">
 			<mat-label>Name</mat-label>
-			<mat-select formControlName="name">
-				@for (name of modelPartNames; track $index) {
-					<mat-option [value]="name">{{ name }}</mat-option>
-				}
-			</mat-select>
+			@if (isObjRegion()) {
+				<input matInput formControlName="name" list="obj-region-names" autocomplete="off"/>
+				<datalist id="obj-region-names">
+					@for (name of modelPartNames; track name) {
+						<option [value]="name"></option>
+					}
+				</datalist>
+			} @else {
+				<mat-select formControlName="name">
+					@for (name of modelPartNames; track $index) {
+						<mat-option [value]="name">{{ name }}</mat-option>
+					}
+				</mat-select>
+			}
 		</mat-form-field>
 		<mat-form-field subscriptSizing="dynamic">
 			<mat-label>Condition</mat-label>

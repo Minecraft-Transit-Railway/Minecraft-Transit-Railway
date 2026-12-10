@@ -124,7 +124,11 @@ public final class VehicleModel extends VehicleModelSchema {
 						id
 				);
 			} else if (ModelResourceLoader.isSupportedModelResource(modelResource)) {
-				return new DynamicVehicleModel(ModelResourceLoader.loadModel(modelResource, textureId, flipTextureV, resourceProvider), textureId, modelProperties, positionDefinitions, id);
+				return new DynamicVehicleModel(
+						ModelResourceLoader.loadModel(modelResource, textureId, flipTextureV, resourceProvider),
+						textureId, modelProperties, positionDefinitions, id,
+						modelResource.endsWith(".obj") && modelProperties.hasObjRegionParts() ? ObjModelRegions.load(modelResource, resourceProvider) : null
+				);
 			} else {
 				Init.LOGGER.error("[{}] Invalid model!", modelResource);
 				return new DynamicVehicleModel(

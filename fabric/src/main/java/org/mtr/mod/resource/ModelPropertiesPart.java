@@ -175,13 +175,33 @@ public final class ModelPropertiesPart extends ModelPropertiesPartSchema impleme
 		}));
 	}
 
+	boolean isObjRegion() {
+		return type == PartType.FLOOR || type == PartType.WEATHER_COVER;
+	}
+
 	public void writeCache(
 			Map<String, OptimizedModel.ObjModel> nameToObjModels,
 			PositionDefinitions positionDefinitionsObject,
+			@Nullable ObjModelRegions objRegions,
+			ObjectArraySet<Box> floors,
+			ObjectArraySet<Box> weatherCoverBoxes,
 			Object2ObjectOpenHashMap<PartCondition, Object2ObjectOpenHashMap<RenderStage, ObjectArrayList<OptimizedModelWrapper.ObjModelWrapper>>> objModelsForPartConditionAndRenderStage,
 			Object2ObjectOpenHashMap<PartCondition, Object2ObjectOpenHashMap<RenderStage, ObjectArrayList<OptimizedModelWrapper.ObjModelWrapper>>> objModelsForPartConditionAndRenderStageDoorsClosed,
 			double modelYOffset
 	) {
+		if (isObjRegion()) {
+			if (objRegions != null) {
+				final boolean floor = type == PartType.FLOOR;
+				final ObjectArraySet<Box> destination = floor ? floors : weatherCoverBoxes;
+				names.forEach(name -> {
+					final Iterable<ObjModelRegions.Region> regions = objRegions.getRegions(name, floor);
+					positionDefinitions.forEach(positionDefinitionName -> positionDefinitionsObject.getPositionDefinition(positionDefinitionName, (positions, positionsFlipped) ->
+							iteratePositions(positions, positionsFlipped, (x, y, z, flipped) -> regions.forEach(region -> destination.add(region.toBox(x, y, z, flipped, modelYOffset))))));
+				});
+			}
+			return;
+		}
+
 		final ObjectArrayList<OptimizedModelWrapper.ObjModelWrapper> objModels = new ObjectArrayList<>();
 		final MutableBox mutableBox = new MutableBox();
 		final Supplier<OptimizedModelWrapper> optimizedModelDoor;
