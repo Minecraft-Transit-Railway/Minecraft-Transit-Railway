@@ -50,9 +50,9 @@ public final class ObjModelRegions {
 	}
 
 	@Nullable
-	static ObjModelRegions load(String modelResource, ResourceProvider resourceProvider) {
+	static ObjModelRegions load(String modelResource, String objContent) {
 		try {
-			return new ObjModelRegions(resourceProvider.get(CustomResourceTools.formatIdentifierWithDefault(modelResource, "obj")));
+			return new ObjModelRegions(objContent);
 		} catch (Exception e) {
 			Init.LOGGER.warn("[{}] Could not read OBJ floor or weather cover geometry", modelResource, e);
 			return null;

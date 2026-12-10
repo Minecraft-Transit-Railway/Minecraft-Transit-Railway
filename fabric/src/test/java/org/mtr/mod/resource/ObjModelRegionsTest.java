@@ -6,8 +6,13 @@ import org.mtr.core.tool.Utilities;
 import org.mtr.libraries.it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import org.mtr.libraries.it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import org.mtr.mapping.holder.Vector3d;
+import org.mtr.mapping.holder.Identifier;
 
 import java.io.IOException;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import java.util.Collections;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -73,15 +78,69 @@ final class ObjModelRegionsTest {
 		);
 		final ObjectArrayList<VehicleMeshTriangle> floors = new ObjectArrayList<>();
 		final ObjectArrayList<VehicleMeshTriangle> weatherCovers = new ObjectArrayList<>();
-		writePart("FLOOR", regions, floors, weatherCovers);
+		final ObjectArrayList<VehicleDoorway> doorways = new ObjectArrayList<>();
+		writePart("mesh", "FLOOR", regions, floors, weatherCovers, doorways);
 		assertEquals(2, floors.size());
 		assertTrue(weatherCovers.isEmpty());
-		writePart("WEATHER_COVER", regions, floors, weatherCovers);
+		writePart("mesh", "WEATHER_COVER", regions, floors, weatherCovers, doorways);
 		assertEquals(2, floors.size());
 		assertEquals(4, weatherCovers.size());
-		writePart("NORMAL", regions, floors, weatherCovers);
+		writePart("mesh", "NORMAL", regions, floors, weatherCovers, doorways);
 		assertEquals(2, floors.size());
 		assertEquals(4, weatherCovers.size());
+		assertTrue(doorways.isEmpty());
+		writePart("mesh", "DOORWAY", regions, floors, weatherCovers, doorways);
+		assertEquals(1, doorways.size());
+		assertEquals(2, doorways.get(0).triangles.size());
+		assertEquals(-2, doorways.get(0).bounds.getMinXMapped());
+		assertEquals(0, doorways.get(0).bounds.getMaxXMapped(), 0);
+		assertEquals(1.5, doorways.get(0).triangles.stream().mapToDouble(triangle -> triangle.heightAt(-1, -1)).filter(Double::isFinite).findFirst().orElseThrow(AssertionError::new), 1E-8);
+		assertEquals(2, floors.size());
+		assertEquals(4, weatherCovers.size());
+	}
+
+	@Test
+	void readsMqoAndMqozObjectsThroughTheSameRegionLoader() throws IOException {
+		final String mqo = String.join("\n",
+				"Metasequoia Document", "Format Text Ver 1.1",
+				"Object \"threshold mesh\" {",
+				"  vertex 3 {", "    0 100 0", "    200 200 0", "    0 100 200", "  }",
+				"  face 1 {", "    3 V(0 1 2)", "  }", "}"
+		);
+		final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+		try (final ZipOutputStream zip = new ZipOutputStream(buffer)) {
+			zip.putNextEntry(new ZipEntry("train.mqo"));
+			zip.write(mqo.getBytes(StandardCharsets.UTF_8));
+			zip.closeEntry();
+		}
+		final ResourceProvider zipResource = new ResourceProvider() {
+			@Override
+			public String get(Identifier identifier) {
+				throw new AssertionError("MQOZ must be loaded as bytes");
+			}
+
+			@Override
+			public byte[] getBytes(Identifier identifier) {
+				return buffer.toByteArray();
+			}
+		};
+		final ObjModelRegions plain = ModelResourceLoader.loadModelSource("test:train.mqo", id -> mqo).loadRegions();
+		final ObjModelRegions zipped = ModelResourceLoader.loadModelSource("test:train.mqoz", zipResource).loadRegions();
+		for (final ObjModelRegions regions : new ObjModelRegions[]{plain, zipped}) {
+			assertNotNull(regions);
+			final List<VehicleMeshTriangle> triangles = place(regions, "threshold mesh");
+			assertEquals(1, triangles.size());
+			assertEquals(1.25, triangles.get(0).heightAt(-.5, -.5), 1E-8);
+			final ObjectArrayList<VehicleMeshTriangle> floors = new ObjectArrayList<>();
+			final ObjectArrayList<VehicleMeshTriangle> weather = new ObjectArrayList<>();
+			final ObjectArrayList<VehicleDoorway> doorways = new ObjectArrayList<>();
+			writePart("threshold mesh", "FLOOR", regions, floors, weather, doorways);
+			writePart("threshold mesh", "DOORWAY", regions, floors, weather, doorways);
+			writePart("threshold mesh", "WEATHER_COVER", regions, floors, weather, doorways);
+			assertEquals(1, floors.size());
+			assertEquals(1, doorways.get(0).triangles.size());
+			assertEquals(1, weather.size());
+		}
 	}
 
 	@Test
@@ -113,12 +172,12 @@ final class ObjModelRegionsTest {
 		return regions.getTriangles(name).stream().map(triangle -> triangle.place(0, 0, 0, false, 0)).collect(Collectors.toList());
 	}
 
-	private static void writePart(String type, ObjModelRegions regions, ObjectArrayList<VehicleMeshTriangle> floors, ObjectArrayList<VehicleMeshTriangle> weatherCovers) {
-		final String propertiesJson = "{\"parts\":[{\"type\":\"" + type + "\",\"names\":[\"mesh\"],\"positionDefinitions\":[\"origin\"]}]}";
+	private static void writePart(String name, String type, ObjModelRegions regions, ObjectArrayList<VehicleMeshTriangle> floors, ObjectArrayList<VehicleMeshTriangle> weatherCovers, ObjectArrayList<VehicleDoorway> doorways) {
+		final String propertiesJson = "{\"parts\":[{\"type\":\"" + type + "\",\"names\":[\"" + name + "\"],\"positionDefinitions\":[\"origin\"]}]}";
 		final String positionsJson = "{\"positionDefinitions\":[{\"name\":\"origin\",\"positions\":[{\"x\":0,\"y\":0,\"z\":0}]}]}";
 		final ModelProperties properties = new ModelProperties(new JsonReader(Utilities.parseJson(propertiesJson)));
 		final PositionDefinitions positions = new PositionDefinitions(new JsonReader(Utilities.parseJson(positionsJson)));
-		properties.iterateParts(part -> part.writeCache(Collections.emptyMap(), positions, regions, floors, weatherCovers, new Object2ObjectOpenHashMap<>(), new Object2ObjectOpenHashMap<>(), properties.getModelYOffset()));
+		properties.iterateParts(part -> part.writeCache(Collections.emptyMap(), positions, regions, floors, weatherCovers, doorways, new Object2ObjectOpenHashMap<>(), new Object2ObjectOpenHashMap<>(), properties.getModelYOffset()));
 	}
 
 	private static ObjModelRegions load(String... lines) throws IOException {

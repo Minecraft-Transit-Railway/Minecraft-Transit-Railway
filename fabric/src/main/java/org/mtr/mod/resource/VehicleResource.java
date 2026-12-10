@@ -6,6 +6,7 @@ import org.mtr.core.tool.Utilities;
 import org.mtr.libraries.it.unimi.dsi.fastutil.ints.Int2ObjectAVLTreeMap;
 import org.mtr.libraries.it.unimi.dsi.fastutil.objects.*;
 import org.mtr.mapping.holder.Box;
+import org.mtr.mod.client.GangwayMovementPositions;
 import org.mtr.mapping.holder.MutableText;
 import org.mtr.mapping.mapper.TextHelper;
 import org.mtr.mod.Init;
@@ -210,7 +211,7 @@ public final class VehicleResource extends VehicleResourceSchema {
 					final Object2ObjectOpenHashMap<PartCondition, OptimizedModelWrapper> optimizedModelsBogie1 = data3.optimizedModelsBogie1.getData(force);
 					final Object2ObjectOpenHashMap<PartCondition, OptimizedModelWrapper> optimizedModelsBogie2 = data3.optimizedModelsBogie2.getData(force);
 					if (optimizedModels != null && optimizedModelsDoorsClosed != null && optimizedModelsBogie1 != null && optimizedModelsBogie2 != null) {
-						return new VehicleResourceCache(data3.floors, data3.doorways, data3.weatherCoverBoxes, data3.meshFloors, data3.meshWeatherCovers, data3.meshWeatherCoverRadius, optimizedModels, optimizedModelsDoorsClosed, optimizedModelsBogie1, optimizedModelsBogie2);
+						return new VehicleResourceCache(data3.floors, data3.doorways, data3.weatherCoverBoxes, data3.meshFloors, data3.meshWeatherCovers, data3.meshWeatherCoverRadius, data3.meshGangwayStart, data3.meshGangwayEnd, optimizedModels, optimizedModelsDoorsClosed, optimizedModelsBogie1, optimizedModelsBogie2);
 					}
 				}
 			}
@@ -437,7 +438,7 @@ public final class VehicleResource extends VehicleResourceSchema {
 				final Object2ObjectOpenHashMap<PartCondition, ObjectArrayList<OptimizedModelWrapper.ObjModelWrapper>> objModelsBogie1Model = new Object2ObjectOpenHashMap<>();
 				final Object2ObjectOpenHashMap<PartCondition, ObjectArrayList<OptimizedModelWrapper.ObjModelWrapper>> objModelsBogie2Model = new Object2ObjectOpenHashMap<>();
 
-				final ObjectArrayList<Box> doorways = new ObjectArrayList<>();
+				final ObjectArrayList<VehicleDoorway> doorways = new ObjectArrayList<>();
 				forEachNonNull(allModelsList, dynamicVehicleModel -> {
 					dynamicVehicleModel.writeFloorsAndDoorways(floors, doorways, weatherCoverBoxes, materialGroupsModel, materialGroupsModelDoorsClosed, objModelsModel, objModelsModelDoorsClosed);
 					dynamicVehicleModel.writeMeshRegions(meshFloors, meshWeatherCovers);
@@ -451,8 +452,8 @@ public final class VehicleResource extends VehicleResourceSchema {
 					final double z = length / 2 - 0.5;
 					floors.add(new Box(-x1, y, -z, x1, y, z));
 					for (double j = -z; j <= z + 0.001; j++) {
-						doorways.add(new Box(-x1, y, j, -x2, y, j + 1));
-						doorways.add(new Box(x1, y, j, x2, y, j + 1));
+						doorways.add(new VehicleDoorway(new Box(-x1, y, j, -x2, y, j + 1)));
+						doorways.add(new VehicleDoorway(new Box(x1, y, j, x2, y, j + 1)));
 					}
 				}
 
@@ -570,18 +571,20 @@ public final class VehicleResource extends VehicleResourceSchema {
 	private static class VehicleResourceCacheHolder {
 
 		private final ObjectImmutableList<Box> floors;
-		private final ObjectImmutableList<Box> doorways;
+		private final ObjectImmutableList<VehicleDoorway> doorways;
 		private final ObjectImmutableList<Box> weatherCoverBoxes;
 		private final ObjectImmutableList<VehicleMeshTriangle> meshFloors;
 		private final ObjectImmutableList<VehicleMeshTriangle> meshWeatherCovers;
 		private final double meshWeatherCoverRadius;
+		@Nullable private final Box meshGangwayStart;
+		@Nullable private final Box meshGangwayEnd;
 		private final CachedResource<Object2ObjectOpenHashMap<PartCondition, OptimizedModelWrapper>> optimizedModels;
 		private final CachedResource<Object2ObjectOpenHashMap<PartCondition, OptimizedModelWrapper>> optimizedModelsDoorsClosed;
 		private final CachedResource<Object2ObjectOpenHashMap<PartCondition, OptimizedModelWrapper>> optimizedModelsBogie1;
 		private final CachedResource<Object2ObjectOpenHashMap<PartCondition, OptimizedModelWrapper>> optimizedModelsBogie2;
 
 		private VehicleResourceCacheHolder(
-				ObjectImmutableList<Box> floors, ObjectImmutableList<Box> doorways, ObjectImmutableList<Box> weatherCoverBoxes,
+				ObjectImmutableList<Box> floors, ObjectImmutableList<VehicleDoorway> doorways, ObjectImmutableList<Box> weatherCoverBoxes,
 				ObjectImmutableList<VehicleMeshTriangle> meshFloors, ObjectImmutableList<VehicleMeshTriangle> meshWeatherCovers,
 				CachedResource<Object2ObjectOpenHashMap<PartCondition, OptimizedModelWrapper>> optimizedModels,
 				CachedResource<Object2ObjectOpenHashMap<PartCondition, OptimizedModelWrapper>> optimizedModelsDoorsClosed,
@@ -592,6 +595,8 @@ public final class VehicleResource extends VehicleResourceSchema {
 			this.doorways = doorways;
 			this.weatherCoverBoxes = weatherCoverBoxes;
 			this.meshFloors = meshFloors;
+			meshGangwayStart = GangwayMovementPositions.findMeshSpan(meshFloors, false);
+			meshGangwayEnd = GangwayMovementPositions.findMeshSpan(meshFloors, true);
 			this.meshWeatherCovers = meshWeatherCovers;
 			meshWeatherCoverRadius = meshWeatherCovers.stream().mapToDouble(triangle -> {
 				final double x = Math.max(Math.abs(triangle.minX), Math.abs(triangle.maxX));
