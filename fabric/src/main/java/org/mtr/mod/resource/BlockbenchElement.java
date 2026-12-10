@@ -34,11 +34,11 @@ public final class BlockbenchElement extends BlockbenchElementSchema {
 		final float x = -Utilities.getElement(to, 0, 0D).floatValue() - originX;
 		final float y = -Utilities.getElement(to, 1, 0D).floatValue() - originY - modelYOffset * 16;
 		final float z = Utilities.getElement(from, 2, 0D).floatValue() - originZ;
-		final int sizeX = (int) Math.round(Utilities.getElement(to, 0, 0D) - Utilities.getElement(from, 0, 0D));
-		final int sizeY = (int) Math.round(Utilities.getElement(to, 1, 0D) - Utilities.getElement(from, 1, 0D));
-		final int sizeZ = (int) Math.round(Utilities.getElement(to, 2, 0D) - Utilities.getElement(from, 2, 0D));
+		final float sizeX = (float) (Utilities.getElement(to, 0, 0D) - Utilities.getElement(from, 0, 0D));
+		final float sizeY = (float) (Utilities.getElement(to, 1, 0D) - Utilities.getElement(from, 1, 0D));
+		final float sizeZ = (float) (Utilities.getElement(to, 2, 0D) - Utilities.getElement(from, 2, 0D));
 
-		modelPart.addCuboid(x, y, z, sizeX, sizeY, sizeZ, (float) inflate, !shade || mirror_uv);
+		modelPart.addCuboid(x, y, z, Math.round(sizeX), Math.round(sizeY), Math.round(sizeZ), (float) inflate, !shade || mirror_uv);
 
 		newGroupTransformations.create(modelDisplayPart.storedMatrixTransformations, modelYOffset);
 		modelDisplayPart.storedMatrixTransformations.add(graphicsHolder -> graphicsHolder.translate(x / 16, y / 16, z / 16));
