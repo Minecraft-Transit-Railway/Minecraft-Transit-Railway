@@ -22,9 +22,13 @@ import org.mtr.mod.item.ItemDriverKey;
 import org.mtr.mod.resource.Interpolation;
 import org.mtr.mod.resource.VehicleResource;
 import org.mtr.mod.resource.VehicleResourceCache;
+import org.mtr.mod.resource.VehicleMeshTriangle;
+import org.mtr.mod.resource.VehicleDoorway;
 import org.mtr.mod.servlet.ResourcePackCreatorOperationServlet;
 
 import javax.annotation.Nullable;
+import java.util.Collections;
+import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -135,34 +139,36 @@ public class RenderVehicles implements IGui {
 						// Vehicle resource cache
 						final VehicleResourceCache vehicleResourceCache = vehicleResource.getCachedVehicleResource(carNumber, vehicle.vehicleExtraData.immutableVehicleCars.size(), false);
 						// Find open doorways (close to platform blocks, unlocked platform screen doors, or unlocked automatic platform gates)
-						final ObjectArrayList<ObjectDoubleImmutablePair<Box>> openDoorways;
+						final ObjectArrayList<ObjectDoubleImmutablePair<VehicleDoorway>> openDoorways;
+						List<VehicleDoorway> openMeshDoorways = Collections.emptyList();
 						if (vehicleResourceCache != null && fromResourcePackCreator) {
-							openDoorways = vehicle.persistentVehicleData.checkCanOpenDoors() ? vehicleResourceCache.doorways.stream().map(doorway -> new ObjectDoubleImmutablePair<>(doorway, 0)).collect(Collectors.toCollection(ObjectArrayList::new)) : new ObjectArrayList<>();
+							openDoorways = vehicle.persistentVehicleData.checkCanOpenDoors() ? vehicleResourceCache.doorways.stream().map(doorway -> doorway.open).collect(Collectors.toCollection(ObjectArrayList::new)) : new ObjectArrayList<>();
 							vehicle.persistentVehicleData.overrideDoorMultiplier(ResourcePackCreatorOperationServlet.getDoorMultiplier());
 						} else if (vehicleResourceCache == null || !vehicle.getTransportMode().continuousMovement && vehicle.isMoving()) {
 							openDoorways = new ObjectArrayList<>();
 						} else {
 							openDoorways = new ObjectArrayList<>();
-							vehicleResourceCache.doorways.forEach(doorway -> {
-								final boolean canOpenDoors = RenderVehicleHelper.canOpenDoors(doorway, absoluteVehicleCarPositionAndRotation, vehicle.persistentVehicleData.getDoorValue() * 2);
-								if (vehicle.persistentVehicleData.checkCanOpenDoors() && canOpenDoors) {
-									openDoorways.add(new ObjectDoubleImmutablePair<>(doorway, 0));
+							final boolean canOpenDoors = vehicle.persistentVehicleData.checkCanOpenDoors();
+							final double doorValue = vehicle.persistentVehicleData.getDoorValue() * 2;
+							for (final VehicleDoorway doorway : vehicleResourceCache.doorways) {
+								// Keep the existing platform screen door updates for legacy box doorways.
+								if ((canOpenDoors || doorway.triangles.isEmpty()) && RenderVehicleHelper.canOpenDoors(doorway.bounds, absoluteVehicleCarPositionAndRotation, doorValue) && canOpenDoors) {
+									openDoorways.add(doorway.open);
 								}
-							});
+							}
 						}
 						final double oscillationAmount = vehicle.persistentVehicleData.getOscillation(carNumber).getAmount() * Config.getClient().getVehicleOscillationMultiplier();
 
 						if (canRide) {
 							final ObjectArrayList<Box> openFloorsAndDoorways = new ObjectArrayList<>();
+							final ItemDriverKey driverKey = vehicleResourceCache == null || VehicleRidingMovement.isRiding(vehicle.getId()) ? null : VehicleRidingMovement.getValidHoldingKey(vehicle.vehicleExtraData.getDepotId());
+							final boolean canBoardFromFloor = driverKey != null && (driverKey.canBoardAnyVehicle || vehicle.vehicleExtraData.getIsManualAllowed());
 
 							if (vehicleResourceCache != null) {
 								vehicleResourceCache.floors.forEach(floor -> {
 									floorsAndDoorways.add(new ObjectBooleanImmutablePair<>(floor, true));
-									if (!VehicleRidingMovement.isRiding(vehicle.getId())) {
-										final ItemDriverKey driverKey = VehicleRidingMovement.getValidHoldingKey(vehicle.vehicleExtraData.getDepotId());
-										if (driverKey != null && (driverKey.canBoardAnyVehicle || vehicle.vehicleExtraData.getIsManualAllowed())) {
-											openFloorsAndDoorways.add(floor);
-										}
+									if (canBoardFromFloor) {
+										openFloorsAndDoorways.add(floor);
 									}
 									RenderVehicleHelper.renderFloorOrDoorway(floor, ARGB_WHITE, playerPosition, vehicleCarRenderingPositionAndRotation, offsetVector == null);
 									// Find the floors with the lowest and highest Z values to be used to define where the gangways are
@@ -170,17 +176,29 @@ public class RenderVehicles implements IGui {
 									gangwayMovementPositions2.check(floor);
 								});
 								vehicleResourceCache.weatherCoverBoxes.forEach(weatherCoverBox -> RenderVehicleHelper.renderWeatherCover(weatherCoverBox, playerPosition, vehicleCarRenderingPositionAndRotation, offsetVector == null));
+								gangwayMovementPositions1.checkMeshSpan(vehicleResourceCache.meshGangwayStart);
+								gangwayMovementPositions2.checkMeshSpan(vehicleResourceCache.meshGangwayEnd);
+								RenderVehicleHelper.renderMeshRegions(vehicleResourceCache.meshFloors, vehicleCarRenderingPositionAndRotation, offsetVector == null, ARGB_WHITE);
+								RenderVehicleHelper.renderMeshRegions(vehicleResourceCache.meshWeatherCovers, vehicleCarRenderingPositionAndRotation, offsetVector == null, 0xFF00FFFF);
 							}
 
-							openDoorways.forEach(openDoorway -> {
-								final Box doorway = openDoorway.left();
-								floorsAndDoorways.add(new ObjectBooleanImmutablePair<>(doorway, false));
-								openFloorsAndDoorways.add(doorway);
-								RenderVehicleHelper.renderFloorOrDoorway(doorway, 0xFFFF0000, playerPosition, vehicleCarRenderingPositionAndRotation, offsetVector == null);
-							});
-
+							for (final ObjectDoubleImmutablePair<VehicleDoorway> openDoorway : openDoorways) {
+								final VehicleDoorway doorway = openDoorway.left();
+								if (doorway.triangles.isEmpty()) {
+									floorsAndDoorways.add(new ObjectBooleanImmutablePair<>(doorway.bounds, false));
+									openFloorsAndDoorways.add(doorway.bounds);
+									RenderVehicleHelper.renderFloorOrDoorway(doorway.bounds, 0xFFFF0000, playerPosition, vehicleCarRenderingPositionAndRotation, offsetVector == null);
+								} else {
+									if (openMeshDoorways.isEmpty()) {
+										openMeshDoorways = new ObjectArrayList<>();
+									}
+									openMeshDoorways.add(doorway);
+									RenderVehicleHelper.renderMeshRegions(doorway.triangles, vehicleCarRenderingPositionAndRotation, offsetVector == null, 0xFFFF0000);
+								}
+							}
 							// Check and mount player
-							VehicleRidingMovement.startRiding(openFloorsAndDoorways, vehicle.vehicleExtraData.getDepotId(), vehicle.vehicleExtraData.getSidingId(), vehicle.getId(), carNumber, playerPosition.getXMapped(), playerPosition.getYMapped(), playerPosition.getZMapped(), absoluteVehicleCarPositionAndRotation.yaw);
+							final List<VehicleMeshTriangle> openMeshFloors = canBoardFromFloor && vehicleResourceCache != null ? vehicleResourceCache.meshFloors : Collections.emptyList();
+							VehicleRidingMovement.startRiding(openFloorsAndDoorways, openMeshFloors, openMeshDoorways, vehicle.vehicleExtraData.getDepotId(), vehicle.vehicleExtraData.getSidingId(), vehicle.getId(), carNumber, playerPosition.getXMapped(), playerPosition.getYMapped(), playerPosition.getZMapped(), absoluteVehicleCarPositionAndRotation.yaw);
 						}
 
 						// Play vehicle sounds
@@ -257,14 +275,17 @@ public class RenderVehicles implements IGui {
 							);
 						});
 
+						final boolean hasMeshFloor = vehicleResourceCache != null && !vehicleResourceCache.meshFloors.isEmpty();
+						final boolean connectsGangway1 = vehicleResource.hasGangway1() && (!hasMeshFloor || gangwayMovementPositions1.hasSpan());
+						final boolean connectsGangway2 = vehicleResource.hasGangway2() && (!hasMeshFloor || gangwayMovementPositions2.hasSpan());
 						// If the vehicle has gangways, add extra floors to define where the gangways are
 						final Box gangwayConnectionFloor1 = gangwayMovementPositions1.getBox();
-						if (vehicleResource.hasGangway1()) {
+						if (connectsGangway1) {
 							RenderVehicleHelper.renderFloorOrDoorway(gangwayConnectionFloor1, 0xFF0000FF, playerPosition, vehicleCarRenderingPositionAndRotation, offsetVector == null);
 							floorsAndDoorways.add(new ObjectBooleanImmutablePair<>(gangwayConnectionFloor1, true));
 						}
 						final Box gangwayConnectionFloor2 = gangwayMovementPositions2.getBox();
-						if (vehicleResource.hasGangway2()) {
+						if (connectsGangway2) {
 							RenderVehicleHelper.renderFloorOrDoorway(gangwayConnectionFloor2, 0xFF0000FF, playerPosition, vehicleCarRenderingPositionAndRotation, offsetVector == null);
 							floorsAndDoorways.add(new ObjectBooleanImmutablePair<>(gangwayConnectionFloor2, true));
 						}
@@ -311,15 +332,15 @@ public class RenderVehicles implements IGui {
 							// Main logic for player movement inside the car
 							VehicleRidingMovement.movePlayer(
 									millisElapsed, vehicle.getId(), carNumber,
-									floorsAndDoorways,
-									vehicleResource.hasGangway1() ? previousGangwayMovementPositions.gangwayMovementPositions : null,
-									vehicleResource.hasGangway1() ? gangwayMovementPositions1 : null,
-									vehicleResource.hasGangway2() ? gangwayMovementPositions2 : null,
+									floorsAndDoorways, vehicleResourceCache == null ? Collections.emptyList() : vehicleResourceCache.meshFloors, openMeshDoorways,
+									connectsGangway1 ? previousGangwayMovementPositions.gangwayMovementPositions : null,
+									connectsGangway1 ? gangwayMovementPositions1 : null,
+									connectsGangway2 ? gangwayMovementPositions2 : null,
 									absoluteVehicleCarPositionAndRotation
 							);
 						}
 
-						previousGangwayMovementPositions.gangwayMovementPositions = gangwayMovementPositions2;
+						previousGangwayMovementPositions.gangwayMovementPositions = hasMeshFloor && !gangwayMovementPositions2.hasSpan() ? null : gangwayMovementPositions2;
 					});
 				}
 			});

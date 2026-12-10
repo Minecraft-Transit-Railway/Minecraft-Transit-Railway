@@ -7,9 +7,11 @@ import org.mtr.libraries.it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import org.mtr.mapping.holder.Identifier;
 import org.mtr.mapping.mapper.OptimizedModel;
 
+import javax.annotation.Nullable;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Comparator;
+import java.util.function.Function;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -25,21 +27,42 @@ public final class ModelResourceLoader {
 			boolean flipTextureV,
 			ResourceProvider resourceProvider
 	) {
+		return loadModelSource(modelResource, resourceProvider).loadModels(textureId, flipTextureV);
+	}
+
+	static MeshModelSource loadModelSource(String modelResource, ResourceProvider resourceProvider) {
 		if (modelResource.endsWith(".mqo") || modelResource.endsWith(".mqoz")) {
 			final MqoModelConverter.ConvertedModel convertedModel = MqoModelConverter.convert(getMqoContent(modelResource, resourceProvider));
+			return new MeshModelSource(modelResource, convertedModel.getObjContent(), mtlString -> convertedModel.getMtlContent());
+		}
+		return new MeshModelSource(
+				modelResource, resourceProvider.get(CustomResourceTools.formatIdentifierWithDefault(modelResource, "obj")),
+				mtlString -> resourceProvider.get(CustomResourceTools.getResourceFromSamePath(modelResource, mtlString, "mtl"))
+		);
+	}
+
+	static final class MeshModelSource {
+		private final String resource;
+		private final String objContent;
+		private final Function<String, String> mtlResolver;
+
+		private MeshModelSource(String resource, String objContent, Function<String, String> mtlResolver) {
+			this.resource = resource;
+			this.objContent = objContent;
+			this.mtlResolver = mtlResolver;
+		}
+
+		Object2ObjectAVLTreeMap<String, OptimizedModel.ObjModel> loadModels(Identifier textureId, boolean flipTextureV) {
 			return new Object2ObjectAVLTreeMap<>(OptimizedModel.ObjModel.loadModel(
-					convertedModel.getObjContent(),
-					mtlString -> convertedModel.getMtlContent(),
-					textureString -> StringUtils.isEmpty(textureString) ? OptimizedModelWrapper.WHITE_TEXTURE : StringUtils.equals(textureString, "default.png") ? textureId : CustomResourceTools.getResourceFromSamePath(modelResource, textureString, "png"),
+					objContent, mtlResolver,
+					textureString -> StringUtils.isEmpty(textureString) ? OptimizedModelWrapper.WHITE_TEXTURE : StringUtils.equals(textureString, "default.png") ? textureId : CustomResourceTools.getResourceFromSamePath(resource, textureString, "png"),
 					null, true, flipTextureV
 			));
-		} else {
-			return new Object2ObjectAVLTreeMap<>(OptimizedModel.ObjModel.loadModel(
-					resourceProvider.get(CustomResourceTools.formatIdentifierWithDefault(modelResource, "obj")),
-					mtlString -> resourceProvider.get(CustomResourceTools.getResourceFromSamePath(modelResource, mtlString, "mtl")),
-					textureString -> StringUtils.isEmpty(textureString) ? OptimizedModelWrapper.WHITE_TEXTURE : StringUtils.equals(textureString, "default.png") ? textureId : CustomResourceTools.getResourceFromSamePath(modelResource, textureString, "png"),
-					null, true, flipTextureV
-			));
+		}
+
+		@Nullable
+		ObjModelRegions loadRegions() {
+			return ObjModelRegions.load(resource, objContent);
 		}
 	}
 

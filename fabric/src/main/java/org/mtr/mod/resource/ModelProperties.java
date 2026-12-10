@@ -135,6 +135,10 @@ public final class ModelProperties extends ModelPropertiesSchema {
 		parts.forEach(consumer);
 	}
 
+	boolean hasObjRegionParts() {
+		return parts.stream().anyMatch(ModelPropertiesPart::isObjRegion);
+	}
+
 	public double getModelYOffset() {
 		return modelYOffset;
 	}

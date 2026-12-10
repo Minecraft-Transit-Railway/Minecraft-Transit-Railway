@@ -175,13 +175,53 @@ public final class ModelPropertiesPart extends ModelPropertiesPartSchema impleme
 		}));
 	}
 
+	boolean isObjRegion() {
+		return type == PartType.FLOOR || type == PartType.WEATHER_COVER || type == PartType.DOORWAY;
+	}
+
 	public void writeCache(
 			Map<String, OptimizedModel.ObjModel> nameToObjModels,
 			PositionDefinitions positionDefinitionsObject,
+			@Nullable ObjModelRegions objRegions,
+			ObjectArrayList<VehicleMeshTriangle> meshFloors,
+			ObjectArrayList<VehicleMeshTriangle> meshWeatherCovers,
+			ObjectArrayList<VehicleDoorway> meshDoorways,
 			Object2ObjectOpenHashMap<PartCondition, Object2ObjectOpenHashMap<RenderStage, ObjectArrayList<OptimizedModelWrapper.ObjModelWrapper>>> objModelsForPartConditionAndRenderStage,
 			Object2ObjectOpenHashMap<PartCondition, Object2ObjectOpenHashMap<RenderStage, ObjectArrayList<OptimizedModelWrapper.ObjModelWrapper>>> objModelsForPartConditionAndRenderStageDoorsClosed,
 			double modelYOffset
 	) {
+		if (isObjRegion()) {
+			if (objRegions != null) {
+				names.forEach(name -> {
+					final Iterable<ObjModelRegions.Triangle> triangles = objRegions.getTriangles(name);
+					positionDefinitions.forEach(positionDefinitionName -> positionDefinitionsObject.getPositionDefinition(positionDefinitionName, (positions, positionsFlipped) ->
+							iteratePositions(positions, positionsFlipped, (x, y, z, flipped) -> {
+								final ObjectArrayList<VehicleMeshTriangle> placedTriangles = new ObjectArrayList<>();
+								triangles.forEach(source -> {
+									final VehicleMeshTriangle triangle = source.place(x, y, z, flipped, modelYOffset);
+									if (type == PartType.WEATHER_COVER || triangle.hasFloorProjection()) {
+										placedTriangles.add(triangle);
+									}
+								});
+								switch (type) {
+									case FLOOR:
+										meshFloors.addAll(placedTriangles);
+										break;
+									case WEATHER_COVER:
+										meshWeatherCovers.addAll(placedTriangles);
+										break;
+									case DOORWAY:
+										if (!placedTriangles.isEmpty()) {
+											meshDoorways.add(new VehicleDoorway(placedTriangles));
+										}
+										break;
+								}
+							})));
+				});
+			}
+			return;
+		}
+
 		final ObjectArrayList<OptimizedModelWrapper.ObjModelWrapper> objModels = new ObjectArrayList<>();
 		final MutableBox mutableBox = new MutableBox();
 		final Supplier<OptimizedModelWrapper> optimizedModelDoor;
@@ -209,7 +249,7 @@ public final class ModelPropertiesPart extends ModelPropertiesPartSchema impleme
 		}));
 	}
 
-	public void render(Identifier texture, StoredMatrixTransformations storedMatrixTransformations, @Nullable VehicleExtension vehicle, int carNumber, int[] scrollingDisplayIndexTracker, int light, ObjectArrayList<ObjectDoubleImmutablePair<Box>> openDoorways, boolean fromResourcePackCreator) {
+	public void render(Identifier texture, StoredMatrixTransformations storedMatrixTransformations, @Nullable VehicleExtension vehicle, int carNumber, int[] scrollingDisplayIndexTracker, int light, ObjectArrayList<ObjectDoubleImmutablePair<VehicleDoorway>> openDoorways, boolean fromResourcePackCreator) {
 		if (vehicle == null || VehicleResource.matchesCondition(vehicle, condition, openDoorways.isEmpty())) {
 			switch (type) {
 				case NORMAL:
@@ -291,23 +331,23 @@ public final class ModelPropertiesPart extends ModelPropertiesPartSchema impleme
 	/**
 	 * If this part is a door, find the closest doorway.
 	 */
-	void mapDoors(ObjectArrayList<Box> doorways) {
+	void mapDoors(ObjectArrayList<VehicleDoorway> doorways) {
 		if (isDoor()) {
 			partDetailsList.forEach(partDetails -> doorways.stream().min(Comparator.comparingDouble(checkDoorway -> getClosestDistance(
 					partDetails.box.getMinXMapped(),
 					partDetails.box.getMaxXMapped(),
-					checkDoorway.getMinXMapped(),
-					checkDoorway.getMaxXMapped()
+					checkDoorway.bounds.getMinXMapped(),
+					checkDoorway.bounds.getMaxXMapped()
 			) + getClosestDistance(
 					partDetails.box.getMinYMapped(),
 					partDetails.box.getMaxYMapped(),
-					checkDoorway.getMinYMapped(),
-					checkDoorway.getMaxYMapped()
+					checkDoorway.bounds.getMinYMapped(),
+					checkDoorway.bounds.getMaxYMapped()
 			) + getClosestDistance(
 					partDetails.box.getMinZMapped(),
 					partDetails.box.getMaxZMapped(),
-					checkDoorway.getMinZMapped(),
-					checkDoorway.getMaxZMapped()
+					checkDoorway.bounds.getMinZMapped(),
+					checkDoorway.bounds.getMaxZMapped()
 			))).ifPresent(closestDoorway -> partDetails.doorway = closestDoorway));
 		}
 	}
@@ -316,7 +356,7 @@ public final class ModelPropertiesPart extends ModelPropertiesPartSchema impleme
 		return doorXMultiplier != 0 || doorZMultiplier != 0;
 	}
 
-	private void renderNormal(StoredMatrixTransformations storedMatrixTransformations, @Nullable VehicleExtension vehicle, ObjectIntImmutablePair<QueuedRenderLayer> renderProperties, ObjectArrayList<ObjectDoubleImmutablePair<Box>> openDoorways, int light, GraphicsHolder graphicsHolder, Vector3d offset) {
+	private void renderNormal(StoredMatrixTransformations storedMatrixTransformations, @Nullable VehicleExtension vehicle, ObjectIntImmutablePair<QueuedRenderLayer> renderProperties, ObjectArrayList<ObjectDoubleImmutablePair<VehicleDoorway>> openDoorways, int light, GraphicsHolder graphicsHolder, Vector3d offset) {
 		storedMatrixTransformations.transform(graphicsHolder, offset);
 		final boolean flashOn = flashOnTime + flashOffTime == 0 || (System.currentTimeMillis() % (flashOnTime + flashOffTime)) > flashOffTime;
 		partDetailsList.forEach(partDetails -> {
@@ -330,7 +370,7 @@ public final class ModelPropertiesPart extends ModelPropertiesPartSchema impleme
 			} else {
 				double doorOverrideValue = 0;
 				boolean canOpen = false;
-				for (final ObjectDoubleImmutablePair<Box> openDoorway : openDoorways) {
+				for (final ObjectDoubleImmutablePair<VehicleDoorway> openDoorway : openDoorways) {
 					if (openDoorway.left().equals(partDetails.doorway)) {
 						doorOverrideValue = openDoorway.rightDouble();
 						canOpen = true;
@@ -705,7 +745,7 @@ public final class ModelPropertiesPart extends ModelPropertiesPartSchema impleme
 	private static class PartDetails {
 
 		@Nullable
-		private Box doorway;
+		private VehicleDoorway doorway;
 		private final ObjectArrayList<ModelPartExtension> modelParts;
 		private final OptimizedModelWrapper optimizedModelDoor;
 		private final Box box;

@@ -7,15 +7,18 @@ import org.mtr.mod.Init;
 import org.mtr.mod.Items;
 import org.mtr.mod.block.BlockPSDAPGDoorBase;
 import org.mtr.mod.block.PlatformHelper;
+import org.mtr.mod.resource.VehicleMeshTriangle;
+
+import java.util.List;
 
 public class RenderVehicleHelper {
 
 	public static final float HALF_PLAYER_WIDTH = 0.3F;
 	private static final int CHECK_DOOR_RADIUS_XZ = 1;
 	private static final int CHECK_DOOR_RADIUS_Y = 2;
-	private static final double RIDE_STEP_THRESHOLD = 0.75;
+	public static final double RIDE_STEP_THRESHOLD = 0.75;
 	private static final double WEATHER_COVER_MIN_Y_OFFSET = 0.5;
-	private static final double WEATHER_COVER_HEAD_Y_OFFSET = 1.5;
+	public static final double WEATHER_COVER_HEAD_Y_OFFSET = 1.5;
 
 	/**
 	 * @return whether the doorway is close to platform blocks, unlocked platform screen doors, or unlocked automatic platform gates
@@ -116,6 +119,24 @@ public class RenderVehicleHelper {
 				&& playerZ - HALF_PLAYER_WIDTH <= weatherCoverBox.getMaxZMapped()
 				&& weatherCoverBox.getMinYMapped() >= playerY + WEATHER_COVER_MIN_Y_OFFSET
 				&& weatherCoverBox.getMaxYMapped() >= playerY + WEATHER_COVER_HEAD_Y_OFFSET;
+	}
+
+	public static void renderMeshRegions(List<VehicleMeshTriangle> triangles, PositionAndRotation positionAndRotation, boolean useOffset, int color) {
+		final ClientPlayerEntity player = MinecraftClient.getInstance().getPlayerMapped();
+		if (triangles.isEmpty() || player == null || !player.isHolding(Items.BRUSH.get())) {
+			return;
+		}
+		MainRenderer.scheduleRender(QueuedRenderLayer.LINES, (graphicsHolder, offset) -> {
+			final Vector3d renderOffset = useOffset ? offset : Vector3d.getZeroMapped();
+			for (final VehicleMeshTriangle triangle : triangles) {
+				final Vector3d a = positionAndRotation.transformForwards(triangle.a, Vector3d::rotateX, Vector3d::rotateY, Vector3d::add);
+				final Vector3d b = positionAndRotation.transformForwards(triangle.b, Vector3d::rotateX, Vector3d::rotateY, Vector3d::add);
+				final Vector3d c = positionAndRotation.transformForwards(triangle.c, Vector3d::rotateX, Vector3d::rotateY, Vector3d::add);
+				drawLine(graphicsHolder, a, b, renderOffset, color);
+				drawLine(graphicsHolder, b, c, renderOffset, color);
+				drawLine(graphicsHolder, c, a, renderOffset, color);
+			}
+		});
 	}
 
 	private static void renderBoxPlane(Box box, double y, int color, PositionAndRotation positionAndRotation, boolean useOffset) {

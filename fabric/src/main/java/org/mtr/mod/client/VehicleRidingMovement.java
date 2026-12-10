@@ -17,9 +17,13 @@ import org.mtr.mod.packet.PacketUpdateVehicleRidingEntities;
 import org.mtr.mod.render.PositionAndRotation;
 import org.mtr.mod.render.RenderVehicleHelper;
 import org.mtr.mod.screen.LiftSelectionScreen;
+import org.mtr.mod.resource.VehicleMeshTriangle;
+import org.mtr.mod.resource.VehicleDoorway;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.List;
 
 public class VehicleRidingMovement {
 
@@ -107,26 +111,24 @@ public class VehicleRidingMovement {
 	/**
 	 * Iterate through all open floors and doorways and see if the player is intersecting any of them. If so, start riding the vehicle.
 	 */
-	public static void startRiding(ObjectArrayList<Box> openFloorsAndDoorways, long depotId, long sidingId, long vehicleId, int carNumber, double x, double y, double z, double yaw) {
-		if (ridingVehicleId == 0 || isRiding(vehicleId)) {
-			for (final Box floorOrDoorway : openFloorsAndDoorways) {
-				if (RenderVehicleHelper.boxContains(floorOrDoorway, x, y, z)) {
-					ridingDepotId = depotId;
-					ridingSidingId = sidingId;
-					ridingVehicleId = vehicleId;
-					ridingVehicleCarNumber = carNumber;
-					ridingVehicleX = x;
-					ridingVehicleY = y;
-					ridingVehicleZ = z;
-					isOnGangway = false;
-					ridingPositionCacheOld = null;
-					ridingPositionCache = null;
-					ridingYawDifference = null;
-					previousVehicleYaw = yaw;
-					if (ridingVehicleId == 0) {
-						sendUpdate(false);
-					}
-				}
+	public static void startRiding(ObjectArrayList<Box> openFloorsAndDoorways, List<VehicleMeshTriangle> openMeshFloors, List<VehicleDoorway> openMeshDoorways, long depotId, long sidingId, long vehicleId, int carNumber, double x, double y, double z, double yaw) {
+		if ((ridingVehicleId == 0 || isRiding(vehicleId)) &&
+				(openFloorsAndDoorways.stream().anyMatch(box -> RenderVehicleHelper.boxContains(box, x, y, z)) ||
+						meshSupportHeight(openMeshFloors, openMeshDoorways, x, y, z) > Double.NEGATIVE_INFINITY)) {
+			ridingDepotId = depotId;
+			ridingSidingId = sidingId;
+			ridingVehicleId = vehicleId;
+			ridingVehicleCarNumber = carNumber;
+			ridingVehicleX = x;
+			ridingVehicleY = y;
+			ridingVehicleZ = z;
+			isOnGangway = false;
+			ridingPositionCacheOld = null;
+			ridingPositionCache = null;
+			ridingYawDifference = null;
+			previousVehicleYaw = yaw;
+			if (ridingVehicleId == 0) {
+				sendUpdate(false);
 			}
 		}
 	}
@@ -134,6 +136,7 @@ public class VehicleRidingMovement {
 	public static void movePlayer(
 			long millisElapsed, long vehicleId, int carNumber,
 			ObjectArrayList<ObjectBooleanImmutablePair<Box>> floorsAndDoorways,
+			List<VehicleMeshTriangle> meshFloors, List<VehicleDoorway> openMeshDoorways,
 			@Nullable GangwayMovementPositions previousCarGangwayMovementPositions,
 			@Nullable GangwayMovementPositions thisCarGangwayMovementPositions1,
 			@Nullable GangwayMovementPositions thisCarGangwayMovementPositions2,
@@ -229,10 +232,10 @@ public class VehicleRidingMovement {
 				} else {
 					// Calculate and store all the offsets that should be applied to the player to keep them in bounds of the floors
 					final ObjectArrayList<Vector3d> offsets = new ObjectArrayList<>();
-					clampPosition(floorsAndDoorways, ridingVehicleX + movementX - RenderVehicleHelper.HALF_PLAYER_WIDTH, ridingVehicleZ + movementZ - RenderVehicleHelper.HALF_PLAYER_WIDTH, offsets);
-					clampPosition(floorsAndDoorways, ridingVehicleX + movementX + RenderVehicleHelper.HALF_PLAYER_WIDTH, ridingVehicleZ + movementZ - RenderVehicleHelper.HALF_PLAYER_WIDTH, offsets);
-					clampPosition(floorsAndDoorways, ridingVehicleX + movementX + RenderVehicleHelper.HALF_PLAYER_WIDTH, ridingVehicleZ + movementZ + RenderVehicleHelper.HALF_PLAYER_WIDTH, offsets);
-					clampPosition(floorsAndDoorways, ridingVehicleX + movementX - RenderVehicleHelper.HALF_PLAYER_WIDTH, ridingVehicleZ + movementZ + RenderVehicleHelper.HALF_PLAYER_WIDTH, offsets);
+					clampPosition(floorsAndDoorways, meshFloors, openMeshDoorways, ridingVehicleX + movementX - RenderVehicleHelper.HALF_PLAYER_WIDTH, ridingVehicleZ + movementZ - RenderVehicleHelper.HALF_PLAYER_WIDTH, offsets);
+					clampPosition(floorsAndDoorways, meshFloors, openMeshDoorways, ridingVehicleX + movementX + RenderVehicleHelper.HALF_PLAYER_WIDTH, ridingVehicleZ + movementZ - RenderVehicleHelper.HALF_PLAYER_WIDTH, offsets);
+					clampPosition(floorsAndDoorways, meshFloors, openMeshDoorways, ridingVehicleX + movementX + RenderVehicleHelper.HALF_PLAYER_WIDTH, ridingVehicleZ + movementZ + RenderVehicleHelper.HALF_PLAYER_WIDTH, offsets);
+					clampPosition(floorsAndDoorways, meshFloors, openMeshDoorways, ridingVehicleX + movementX - RenderVehicleHelper.HALF_PLAYER_WIDTH, ridingVehicleZ + movementZ + RenderVehicleHelper.HALF_PLAYER_WIDTH, offsets);
 
 					if (offsets.isEmpty()) {
 						// Player is not standing on any floor, dismount player
@@ -254,9 +257,17 @@ public class VehicleRidingMovement {
 								clampZ = offset.getZMapped();
 							}
 						}
-						ridingVehicleX += movementX + clampX;
-						ridingVehicleY = maxY;
-						ridingVehicleZ += movementZ + clampZ;
+						final double targetX = ridingVehicleX + movementX + clampX;
+						final double targetZ = ridingVehicleZ + movementZ + clampZ;
+						final double fraction = bestMeshHeight(meshFloors, ridingVehicleX, ridingVehicleY, ridingVehicleZ) > Double.NEGATIVE_INFINITY ?
+								reachableFraction(floorsAndDoorways, meshFloors, openMeshDoorways, ridingVehicleX, ridingVehicleY, ridingVehicleZ, targetX, targetZ) : 1;
+						ridingVehicleX += (targetX - ridingVehicleX) * fraction;
+						ridingVehicleZ += (targetZ - ridingVehicleZ) * fraction;
+						final double meshHeight = meshSupportHeight(meshFloors, openMeshDoorways, ridingVehicleX, ridingVehicleY, ridingVehicleZ);
+						final double boxHeight = meshHeight > Double.NEGATIVE_INFINITY ? floorsAndDoorways.stream()
+								.filter(region -> RenderVehicleHelper.boxContains(region.left(), ridingVehicleX, ridingVehicleY, ridingVehicleZ))
+								.mapToDouble(region -> region.left().getMaxYMapped()).max().orElse(Double.NEGATIVE_INFINITY) : Double.NEGATIVE_INFINITY;
+						ridingVehicleY = meshHeight > Double.NEGATIVE_INFINITY ? Math.max(meshHeight, boxHeight) : maxY;
 					}
 
 					ridingPositionCache = new Vector3d(ridingVehicleX, ridingVehicleY, ridingVehicleZ);
@@ -331,7 +342,7 @@ public class VehicleRidingMovement {
 		return floorsOrDoorways.stream()
 				.filter(floorOrDoorway -> RenderVehicleHelper.boxContains(floorOrDoorway.left(), x, y, z))
 				.max(Comparator.comparingDouble(floorOrDoorway -> floorOrDoorway.left().getMaxYMapped()))
-				.orElse(floorsOrDoorways.stream().filter(floorOrDoorway -> Math.abs(floorOrDoorway.left().getMaxYMapped() - ridingVehicleY) <= 1).min(Comparator.comparingDouble(floorOrDoorway -> {
+				.orElseGet(() -> floorsOrDoorways.stream().filter(floorOrDoorway -> Math.abs(floorOrDoorway.left().getMaxYMapped() - ridingVehicleY) <= 1).min(Comparator.comparingDouble(floorOrDoorway -> {
 					final Box box = floorOrDoorway.left();
 					final double minX = box.getMinXMapped();
 					final double maxX = box.getMaxXMapped();
@@ -341,8 +352,36 @@ public class VehicleRidingMovement {
 				})).orElse(null));
 	}
 
-	private static void clampPosition(ObjectArrayList<ObjectBooleanImmutablePair<Box>> floorsAndDoorways, double x, double z, ObjectArrayList<Vector3d> offsets) {
+	private static void clampPosition(ObjectArrayList<ObjectBooleanImmutablePair<Box>> floorsAndDoorways, List<VehicleMeshTriangle> meshFloors, List<VehicleDoorway> openMeshDoorways, double x, double z, ObjectArrayList<Vector3d> offsets) {
 		final ObjectBooleanImmutablePair<Box> floorOrDoorway = bestPosition(floorsAndDoorways, x, ridingVehicleY, z);
+		final Box box = floorOrDoorway == null ? null : floorOrDoorway.left();
+		final boolean insideBox = box != null && RenderVehicleHelper.boxContains(box, x, ridingVehicleY, z);
+		final double meshHeight = meshSupportHeight(meshFloors, openMeshDoorways, x, ridingVehicleY, z);
+		if (meshHeight > Double.NEGATIVE_INFINITY && (!insideBox || meshHeight > box.getMaxYMapped())) {
+			offsets.add(new Vector3d(0, meshHeight, 0));
+			return;
+		}
+		if (!insideBox && (!meshFloors.isEmpty() || !openMeshDoorways.isEmpty())) {
+			final double boxX = box == null ? x : Utilities.clamp(x, box.getMinXMapped(), box.getMaxXMapped());
+			final double boxZ = box == null ? z : Utilities.clamp(z, box.getMinZMapped(), box.getMaxZMapped());
+			final double boxDistance = box == null ? Double.POSITIVE_INFINITY : (boxX - x) * (boxX - x) + (boxZ - z) * (boxZ - z);
+			double doorwayDistance = boxDistance;
+			for (final VehicleDoorway doorway : openMeshDoorways) {
+				if (doorway.overlapsFloor(x - 1, x + 1, ridingVehicleY, RenderVehicleHelper.RIDE_STEP_THRESHOLD, z - 1, z + 1)) {
+					final Vector3d edge = closestMeshEdge(doorway.triangles, x, z, doorwayDistance);
+					doorwayDistance = Math.min(doorwayDistance, VehicleMeshTriangle.squaredDistance(edge, x, z));
+				}
+			}
+			final Vector3d closestFloor = closestMeshEdge(meshFloors, x, z, doorwayDistance);
+			if (closestFloor != null) {
+				offsets.add(new Vector3d(closestFloor.getXMapped() - x, closestFloor.getYMapped(), closestFloor.getZMapped() - z));
+				return;
+			}
+			if (doorwayDistance < boxDistance) {
+				// The nearest region is an open doorway. Let a player step out past its edge.
+				return;
+			}
+		}
 
 		if (floorOrDoorway != null) {
 			if (floorOrDoorway.rightBoolean()) {
@@ -358,6 +397,102 @@ public class VehicleRidingMovement {
 				offsets.add(new Vector3d(0, floorOrDoorway.left().getMaxYMapped(), 0));
 			}
 		}
+	}
+
+	@Nullable
+	private static Vector3d closestMeshEdge(List<VehicleMeshTriangle> triangles, double x, double z, double maxDistance) {
+		Vector3d closest = null;
+		double closestDistance = Math.min(1, maxDistance);
+		for (final VehicleMeshTriangle triangle : triangles) {
+			if (x < triangle.minX - 1 || x > triangle.maxX + 1 || z < triangle.minZ - 1 || z > triangle.maxZ + 1) {
+				continue;
+			}
+			final Vector3d edge = triangle.closestFloorEdge(x, ridingVehicleY, z, RenderVehicleHelper.RIDE_STEP_THRESHOLD);
+			final double distance = VehicleMeshTriangle.squaredDistance(edge, x, z);
+			if (distance < closestDistance) {
+				closest = edge;
+				closestDistance = distance;
+			}
+		}
+		return closest;
+	}
+
+	/**
+	 * Continuous support from the current position. Triangle intervals preserve holes even when a single movement spans one.
+	 */
+	static double reachableFraction(List<ObjectBooleanImmutablePair<Box>> boxes, List<VehicleMeshTriangle> meshFloors, List<VehicleDoorway> openMeshDoorways, double x, double y, double z, double targetX, double targetZ) {
+		if (targetX == x && targetZ == z) {
+			return 1;
+		}
+		final List<double[]> intervals = new ArrayList<>();
+		final List<double[]> doorwayIntervals = new ArrayList<>();
+		for (final VehicleMeshTriangle triangle : meshFloors) {
+			final double[] interval = triangle.floorInterval(x, z, targetX, targetZ, y, RenderVehicleHelper.RIDE_STEP_THRESHOLD);
+			if (interval != null) {
+				if (interval[0] == 0 && interval[1] == 1) {
+					return 1;
+				}
+				intervals.add(interval);
+			}
+		}
+		for (final VehicleDoorway doorway : openMeshDoorways) {
+			if (doorway.overlapsFloor(Math.min(x, targetX), Math.max(x, targetX), y, RenderVehicleHelper.RIDE_STEP_THRESHOLD, Math.min(z, targetZ), Math.max(z, targetZ))) {
+				for (final VehicleMeshTriangle triangle : doorway.triangles) {
+					final double[] interval = triangle.floorInterval(x, z, targetX, targetZ, y, RenderVehicleHelper.RIDE_STEP_THRESHOLD);
+					if (interval != null) {
+						intervals.add(interval);
+						doorwayIntervals.add(interval);
+					}
+				}
+			}
+		}
+		for (final ObjectBooleanImmutablePair<Box> pair : boxes) {
+			final Box box = pair.left();
+			if (Utilities.isBetween(y, box.getMinYMapped(), box.getMaxYMapped(), RenderVehicleHelper.RIDE_STEP_THRESHOLD)) {
+				final double[] interval = {0, 1};
+				if (VehicleMeshTriangle.clipInterval(interval, x - box.getMinXMapped(), targetX - box.getMinXMapped())
+						&& VehicleMeshTriangle.clipInterval(interval, box.getMaxXMapped() - x, box.getMaxXMapped() - targetX)
+						&& VehicleMeshTriangle.clipInterval(interval, z - box.getMinZMapped(), targetZ - box.getMinZMapped())
+						&& VehicleMeshTriangle.clipInterval(interval, box.getMaxZMapped() - z, box.getMaxZMapped() - targetZ)) {
+					intervals.add(interval);
+					if (!pair.rightBoolean()) {
+						doorwayIntervals.add(interval);
+					}
+				}
+			}
+		}
+		intervals.sort(Comparator.comparingDouble(interval -> interval[0]));
+		double end = 0;
+		for (final double[] interval : intervals) {
+			if (interval[0] > end + 1E-8 || end >= 1) {
+				break;
+			}
+			end = Math.max(end, interval[1]);
+		}
+		// Clamp at unsupported floor edges, except when leaving through a connected open doorway.
+		final double boundary = end;
+		return doorwayIntervals.stream().anyMatch(interval -> interval[0] < boundary && interval[1] >= boundary - 1E-8) ? 1 : boundary;
+	}
+
+	private static double meshSupportHeight(List<VehicleMeshTriangle> floors, List<VehicleDoorway> openDoorways, double x, double y, double z) {
+		double height = bestMeshHeight(floors, x, y, z);
+		for (final VehicleDoorway doorway : openDoorways) {
+			if (doorway.overlapsFloor(x - 1E-8, x + 1E-8, y, RenderVehicleHelper.RIDE_STEP_THRESHOLD + 1E-8, z - 1E-8, z + 1E-8)) {
+				height = Math.max(height, bestMeshHeight(doorway.triangles, x, y, z));
+			}
+		}
+		return height;
+	}
+
+	private static double bestMeshHeight(List<VehicleMeshTriangle> meshFloors, double x, double y, double z) {
+		double bestHeight = Double.NEGATIVE_INFINITY;
+		for (final VehicleMeshTriangle triangle : meshFloors) {
+			final double height = triangle.heightAt(x, z);
+			if (Math.abs(height - y) <= RenderVehicleHelper.RIDE_STEP_THRESHOLD + 1E-8) {
+				bestHeight = Math.max(bestHeight, height);
+			}
+		}
+		return bestHeight;
 	}
 
 	/**

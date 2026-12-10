@@ -46,7 +46,8 @@ public interface StoredModelResourceBase {
 						textureId,
 						new ModelProperties(modelYOffset),
 						new PositionDefinitions(),
-						""
+						"",
+						null
 				);
 				dynamicVehicleModel.writeFloorsAndDoorways(new ObjectArrayList<>(), new ObjectArrayList<>(), new ObjectArrayList<>(), new Object2ObjectOpenHashMap<>(), new Object2ObjectOpenHashMap<>(), new Object2ObjectOpenHashMap<>(), objModels);
 				models = new ObjectObjectImmutablePair<>(OptimizedModelWrapper.fromObjModels(objModels.get(PartCondition.NORMAL)), dynamicVehicleModel);
