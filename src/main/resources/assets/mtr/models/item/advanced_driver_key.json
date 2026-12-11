@@ -1,3 +1,6 @@
 {
-	"parent": "mtr:item/driver_key"
+	"parent": "mtr:item/driver_key",
+	"textures": {
+		"layer0": "mtr:item/advanced_driver_key"
+	}
 }
