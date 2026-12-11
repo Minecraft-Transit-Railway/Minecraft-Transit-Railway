@@ -64,11 +64,18 @@ public final class PacketBufferSender {
 		final ObjectArrayList<Runnable> queue = new ObjectArrayList<>();
 		for (int i = 0; i < byteBufObjects.size(); i++) {
 			final ByteBuf byteBuf = byteBufObjects.get(i);
+			// Capture the logical length before resetting the writer index to rewrite the header;
+			// the payload written after the placeholder header remains in the backing array.
+			final int length = byteBuf.writerIndex();
 			byteBuf.writerIndex(0);
 			byteBuf.writeLong(id);
 			byteBuf.writeInt(i);
 			byteBuf.writeInt(byteBufObjects.size());
-			final byte[] bytes = byteBuf.array();
+			// Send only the written bytes; byteBuf.array() includes unwritten capacity padding
+			// (e.g. up to 32768 bytes for a chunk logically ending at 32766), which the receiver
+			// would mistake for payload and fail to advance to the next chunk at the boundary.
+			final byte[] bytes = new byte[length];
+			byteBuf.getBytes(0, bytes);
 			queue.add(() -> consumer.accept(bytes));
 		}
 		schedule(queue, scheduler);

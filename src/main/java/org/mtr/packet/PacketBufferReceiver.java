@@ -23,33 +23,27 @@ public final class PacketBufferReceiver {
 	}
 
 	public boolean readBoolean() {
-		read();
-		return byteBufArray[readIndex].readBoolean();
+		return readByte() != 0;
 	}
 
 	public char readChar() {
-		read();
-		return byteBufArray[readIndex].readChar();
+		return (char) ((readByte() << 8) | readByte());
 	}
 
 	public int readInt() {
-		read();
-		return byteBufArray[readIndex].readInt();
+		return (readByte() << 24) | (readByte() << 16) | (readByte() << 8) | readByte();
 	}
 
 	public float readFloat() {
-		read();
-		return byteBufArray[readIndex].readFloat();
+		return Float.intBitsToFloat(readInt());
 	}
 
 	public long readLong() {
-		read();
-		return byteBufArray[readIndex].readLong();
+		return ((long) readInt() << 32) | (readInt() & 0xFFFFFFFFL);
 	}
 
 	public double readDouble() {
-		read();
-		return byteBufArray[readIndex].readDouble();
+		return Double.longBitsToDouble(readLong());
 	}
 
 	public String readString() {
@@ -57,19 +51,20 @@ public final class PacketBufferReceiver {
 		final char[] characters = new char[stringLength];
 		for (int i = 0; i < stringLength; i++) {
 			characters[i] = readChar();
-			// For some reason, when switching between packet chunks while reading a string, there can be a null character at the end of the first chunk
-			if (characters[i] == 0 && readIndex + 1 < byteBufArray.length && byteBufArray[readIndex].readableBytes() == 0) {
-				i--;
-				readIndex++;
-			}
 		}
 		return new String(characters);
 	}
 
-	private void read() {
-		if (byteBufArray[readIndex].readableBytes() == 0) {
+	// Assemble values byte-by-byte so a multi-byte primitive split across a chunk boundary is read
+	// from both chunks instead of failing when the remaining bytes in the current chunk are too few.
+	private int readByte() {
+		while (readIndex < byteBufArray.length && byteBufArray[readIndex].readableBytes() == 0) {
 			readIndex++;
 		}
+		if (readIndex >= byteBufArray.length) {
+			throw new IndexOutOfBoundsException("Unexpected end of MTR packet chunks");
+		}
+		return byteBufArray[readIndex].readByte() & 0xFF;
 	}
 
 	private boolean receive(int index, ByteBuf byteBuf) {
