@@ -59,6 +59,7 @@ dependencies {
 	implementationAndShadow("org.jetbrains.kotlin:kotlin-stdlib:+")
 	implementation("org.jspecify:jspecify:+")
 
+	testImplementation("io.netty:netty-buffer:+") // PacketBuffer tests use the sender/receiver Netty buffers; Fabric gets these via Loom
 	testImplementation("org.junit.jupiter:junit-jupiter-api:5.+")
 	testImplementation("org.junit.platform:junit-platform-launcher:1.+")
 	testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:5.+")
