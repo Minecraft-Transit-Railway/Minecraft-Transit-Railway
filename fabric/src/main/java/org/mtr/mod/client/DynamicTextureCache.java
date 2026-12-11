@@ -160,7 +160,7 @@ public class DynamicTextureCache implements IGui {
 		int height = 0;
 
 		for (int index = 0; index < textSplit.length; index++) {
-			final int newFontSize = IGui.isCjk(textSplit[index]) || font.canDisplayUpTo(textSplit[index]) >= 0 ? fontSizeCjk : fontSize;
+			final int newFontSize = IGui.isCjk(textSplit[index]) ? fontSizeCjk : fontSize;
 			attributedStrings[index] = new AttributedString(textSplit[index]);
 			fontSizes[index] = newFontSize;
 
