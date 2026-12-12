@@ -67,19 +67,24 @@ public class RenderLifts implements IGui {
 						final Position position1 = liftFloor.getPosition();
 						final Position position2 = previousLiftFloor[0].getPosition();
 						MainRenderer.scheduleRender(QueuedRenderLayer.LINES, (graphicsHolder, offset) -> {
-							final ObjectArrayList<Vector> trackPositions = ItemLiftRefresher.findPath(new World(clientWorld.data), position1, position2);
-							for (int i = 1; i < trackPositions.size(); i++) {
-								graphicsHolder.drawLineInWorld(
-										(float) (trackPositions.get(i - 1).x - offset.getXMapped() + 0.5),
-										(float) (trackPositions.get(i - 1).y - offset.getYMapped() + 0.5),
-										(float) (trackPositions.get(i - 1).z - offset.getZMapped() + 0.5),
-										(float) (trackPositions.get(i).x - offset.getXMapped() + 0.5),
-										(float) (trackPositions.get(i).y - offset.getYMapped() + 0.5),
-										(float) (trackPositions.get(i).z - offset.getZMapped() + 0.5),
-										ARGB_WHITE
-								);
-							}
-						});
+											try {
+												final ObjectArrayList<Vector> trackPositions = ItemLiftRefresher.findPath(new World(clientWorld.data), position1, position2);
+												for (int i = 1; i < trackPositions.size(); i++) {
+													graphicsHolder.drawLineInWorld(
+														(float) (trackPositions.get(i - 1).x - offset.getXMapped() + 0.5),
+														(float) (trackPositions.get(i - 1).y - offset.getYMapped() + 0.5),
+														(float) (trackPositions.get(i - 1).z - offset.getZMapped() + 0.5),
+														(float) (trackPositions.get(i).x - offset.getXMapped() + 0.5),
+														(float) (trackPositions.get(i).y - offset.getYMapped() + 0.5),
+														(float) (trackPositions.get(i).z - offset.getZMapped() + 0.5),
+														ARGB_WHITE
+													);
+												}
+											} catch (Throwable ignored) {
+												// Rendering the debug path must never crash the game, even if the
+												// lift network is malformed or the path computation fails.
+											}
+										});
 					}
 
 					previousLiftFloor[0] = liftFloor;
