@@ -39,12 +39,19 @@ public class ItemEscalator extends ItemExtension implements IBlock {
 		}
 
 		final BlockState stepState = Blocks.ESCALATOR_STEP.get().getDefaultState().with(new Property<>(BlockEscalatorStep.FACING.data), playerFacing.data);
-		world.setBlockState(pos1, stepState.with(new Property<>(SIDE.data), EnumSide.LEFT));
-		world.setBlockState(pos2, stepState.with(new Property<>(SIDE.data), EnumSide.RIGHT));
-
 		final BlockState sideState = Blocks.ESCALATOR_SIDE.get().getDefaultState().with(new Property<>(BlockEscalatorSide.FACING.data), playerFacing.data);
-		world.setBlockState(pos1.up(), sideState.with(new Property<>(SIDE.data), EnumSide.LEFT));
-		world.setBlockState(pos2.up(), sideState.with(new Property<>(SIDE.data), EnumSide.RIGHT));
+
+		// Place all blocks before notifying neighbours, otherwise a step or side can be
+		// removed because its counterpart has not been placed yet. 2/3 are Block.NOTIFY_LISTENERS/NOTIFY_ALL.
+		world.setBlockState(pos1, stepState.with(new Property<>(SIDE.data), EnumSide.LEFT), 2);
+		world.setBlockState(pos2, stepState.with(new Property<>(SIDE.data), EnumSide.RIGHT), 2);
+		world.setBlockState(pos1.up(), sideState.with(new Property<>(SIDE.data), EnumSide.LEFT), 2);
+		world.setBlockState(pos2.up(), sideState.with(new Property<>(SIDE.data), EnumSide.RIGHT), 2);
+
+		stepState.updateNeighbors(new WorldAccess(world.data), pos1, 3);
+		stepState.updateNeighbors(new WorldAccess(world.data), pos2, 3);
+		sideState.updateNeighbors(new WorldAccess(world.data), pos1.up(), 3);
+		sideState.updateNeighbors(new WorldAccess(world.data), pos2.up(), 3);
 
 		context.getStack().decrement(1);
 		return ActionResult.SUCCESS;
