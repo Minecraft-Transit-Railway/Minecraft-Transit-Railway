@@ -2,9 +2,9 @@ package org.mtr.mod.resource;
 
 import org.mtr.mapping.mapper.GraphicsHolder;
 import org.mtr.mapping.mapper.OptimizedRenderer;
+import org.mtr.mapping.render.tool.GlStateTracker;
 import org.mtr.mod.data.IGui;
 import org.mtr.mod.render.GpuObjCompat;
-import org.mtr.mod.render.GpuObjDebugStats;
 
 import javax.annotation.Nullable;
 import java.util.function.Supplier;
@@ -16,7 +16,7 @@ public final class OptimizedRendererWrapper implements IGui {
 	private int reloadDepth;
 
 	public OptimizedRendererWrapper() {
-		this.optimizedRenderer = GpuObjCompat.isSupported() ? new OptimizedRenderer() : null;
+		this.optimizedRenderer = OptimizedRenderer.hasOptimizedRendering() ? new OptimizedRenderer() : null;
 	}
 
 	public void beginReload() {
@@ -32,20 +32,22 @@ public final class OptimizedRendererWrapper implements IGui {
 	}
 
 	public void runWithProtectedState(Runnable runnable) {
-		beginReload();
-		try {
+		runWithProtectedState(() -> {
 			runnable.run();
-		} finally {
-			finishReload();
-		}
+			return null;
+		});
 	}
 
 	public <T> T runWithProtectedState(Supplier<T> supplier) {
-		beginReload();
+		// Uploading a mesh must not reload the legacy renderer's shaders.
+		if (reloadDepth > 0 || optimizedRenderer == null) {
+			return supplier.get();
+		}
+		GlStateTracker.capture();
 		try {
 			return supplier.get();
 		} finally {
-			finishReload();
+			GlStateTracker.restore();
 		}
 	}
 
@@ -55,14 +57,17 @@ public final class OptimizedRendererWrapper implements IGui {
 
 	public boolean queue(OptimizedModelWrapper optimizedModel, GraphicsHolder graphicsHolder, int color, int light) {
 		if (optimizedRenderer != null && optimizedModel.optimizedModel != null) {
-			optimizedRenderer.queue(optimizedModel.optimizedModel, graphicsHolder, color, light);
+			if (optimizedModel.gpuCache != null && GpuObjCompat.isFrameActive()) {
+				optimizedModel.gpuCache.queue(optimizedRenderer, graphicsHolder, color, light);
+			} else {
+				optimizedRenderer.queue(optimizedModel.optimizedModel, graphicsHolder, color, light);
+			}
 			return true;
 		}
 		return false;
 	}
 
 	public void render(boolean renderTranslucent) {
-		GpuObjDebugStats.recordOptimizedRendererRender(optimizedRenderer != null, renderTranslucent);
 		if (optimizedRenderer != null) {
 			optimizedRenderer.render(renderTranslucent);
 		}

@@ -14,7 +14,6 @@ import org.mtr.mod.api.instancing.InstancedRenderStage;
 import org.mtr.mod.api.instancing.InstancingFallbackReason;
 import org.mtr.mod.api.instancing.InstancingUploadMode;
 import org.mtr.mod.client.CustomResourceLoader;
-import org.mtr.mod.config.Config;
 import org.mtr.mod.resource.RenderStage;
 
 import javax.annotation.Nullable;
@@ -56,7 +55,7 @@ final class InstancedModelHandleImpl implements InstancedModelHandle {
 		if (options.uploadMode == InstancingUploadMode.FORCE_FALLBACK) {
 			return InstancingFallbackReason.FORCED_FALLBACK;
 		}
-		if (!GpuObjCompat.isSupported() || !Config.getClient().getEnableGpuObjInstancing()) {
+		if (!GpuObjCompat.isEnabled()) {
 			return InstancingFallbackReason.DISABLED;
 		}
 		if (!options.immutableGeometry) {
@@ -101,12 +100,12 @@ final class InstancedModelHandleImpl implements InstancedModelHandle {
 		final RawMesh rawMesh = meshSource.rawMesh;
 		final StaticObjMesh staticObjMesh = new StaticObjMesh(rawMesh);
 		final MaterialProperties materialProperties = new MaterialProperties(renderStage.shaderType, staticObjMesh.texture, null);
-		entries.add(new Entry(staticObjMesh, new ObjBatchKey(renderStage, materialProperties), materialProperties));
+		entries.add(new Entry(staticObjMesh, new ObjBatchKey(renderStage, materialProperties)));
 	}
 
 	@Override
 	public boolean isValid() {
-		return !closed && !rendererReloaded && fallbackReason == InstancingFallbackReason.NONE && !entries.isEmpty();
+		return !closed && !rendererReloaded && !entries.isEmpty();
 	}
 
 	@Override
@@ -118,14 +117,14 @@ final class InstancedModelHandleImpl implements InstancedModelHandle {
 			fallbackReason = InstancingFallbackReason.INVALID_SOURCE;
 			return false;
 		}
-		if (!GpuObjRenderer.INSTANCE.isFrameActive()) {
+		if (!GpuObjCompat.isFrameActive()) {
 			fallbackReason = InstancingFallbackReason.NOT_IN_RENDER_FRAME;
 			return false;
 		}
 
 		final int packedLight = org.mtr.mapping.render.tool.Utilities.exchangeLightmapUVBits(light);
 		for (final Entry entry : entries) {
-			GpuObjRenderer.INSTANCE.queue(entry.batchKey, entry.materialProperties, entry.staticObjMesh, matrix, null, packedLight, color, true, GpuObjDebugStats.Source.VEHICLE);
+			GpuObjRenderer.INSTANCE.queue(entry.batchKey, entry.staticObjMesh, matrix, packedLight, color);
 		}
 		fallbackReason = InstancingFallbackReason.NONE;
 		return true;
@@ -173,12 +172,11 @@ final class InstancedModelHandleImpl implements InstancedModelHandle {
 			fallbackReason = InstancingFallbackReason.RENDERER_RELOADED;
 			return false;
 		}
-		if (!GpuObjCompat.isSupported() || !Config.getClient().getEnableGpuObjInstancing()) {
-			fallbackReason = InstancingFallbackReason.DISABLED;
+		if (entries.isEmpty()) {
 			return false;
 		}
-		if (entries.isEmpty()) {
-			fallbackReason = InstancingFallbackReason.EMPTY_MODEL;
+		if (!GpuObjCompat.isEnabled()) {
+			fallbackReason = InstancingFallbackReason.DISABLED;
 			return false;
 		}
 		return true;
@@ -196,12 +194,10 @@ final class InstancedModelHandleImpl implements InstancedModelHandle {
 
 		private final StaticObjMesh staticObjMesh;
 		private final ObjBatchKey batchKey;
-		private final MaterialProperties materialProperties;
 
-		private Entry(StaticObjMesh staticObjMesh, ObjBatchKey batchKey, MaterialProperties materialProperties) {
+		private Entry(StaticObjMesh staticObjMesh, ObjBatchKey batchKey) {
 			this.staticObjMesh = staticObjMesh;
 			this.batchKey = batchKey;
-			this.materialProperties = materialProperties;
 		}
 	}
 }

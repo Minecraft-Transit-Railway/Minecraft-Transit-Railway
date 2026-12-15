@@ -1,13 +1,12 @@
 package org.mtr.mod.api.instancing;
 
-import org.mtr.mod.config.Config;
 import org.mtr.mod.render.GpuObjCompat;
 import org.mtr.mod.render.ExternalInstancedModelRegistry;
 
 public final class InstancedModelApi {
 
 	public static boolean isAvailable() {
-		return GpuObjCompat.isSupported() && Config.getClient().getEnableGpuObjInstancing();
+		return GpuObjCompat.isEnabled();
 	}
 
 	public static InstancedModelHandle upload(InstancedModelSource source, InstancedModelOptions options) {

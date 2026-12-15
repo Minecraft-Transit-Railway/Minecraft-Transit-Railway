@@ -1,36 +1,30 @@
 package org.mtr.mod.resource;
 
 import org.mtr.libraries.it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import org.mtr.mapping.render.batch.MaterialProperties;
-import org.mtr.mod.render.GpuObjDebugStats;
 import org.mtr.mod.render.ObjBatchKey;
 import org.mtr.mod.render.StaticObjMesh;
 
-public final class RailGpuCache {
+import javax.annotation.Nullable;
 
-	public static final RailGpuCache EMPTY = new RailGpuCache(new ObjectArrayList<>(), GpuObjDebugStats.RailFallbackReason.GPU_CACHE_EMPTY);
-	public final ObjectArrayList<Entry> entries;
-	public final GpuObjDebugStats.RailFallbackReason fallbackReason;
+final class RailGpuCache {
 
-	public RailGpuCache(ObjectArrayList<Entry> entries, GpuObjDebugStats.RailFallbackReason fallbackReason) {
+	static final RailGpuCache EMPTY = new RailGpuCache(null, new ObjectArrayList<>());
+	@Nullable
+	final GpuObjModelWrapper model;
+	final ObjectArrayList<Entry> entries;
+
+	RailGpuCache(@Nullable GpuObjModelWrapper model, ObjectArrayList<Entry> entries) {
+		this.model = model;
 		this.entries = entries;
-		this.fallbackReason = fallbackReason;
 	}
 
-	public boolean hasEntries() {
-		return !entries.isEmpty();
-	}
+	static final class Entry {
+		final StaticObjMesh mesh;
+		final ObjBatchKey batchKey;
 
-	public static final class Entry {
-
-		public final StaticObjMesh mesh;
-		public final ObjBatchKey batchKey;
-		public final MaterialProperties materialProperties;
-
-		public Entry(StaticObjMesh mesh, ObjBatchKey batchKey, MaterialProperties materialProperties) {
+		Entry(StaticObjMesh mesh, ObjBatchKey batchKey) {
 			this.mesh = mesh;
 			this.batchKey = batchKey;
-			this.materialProperties = materialProperties;
 		}
 	}
 }

@@ -1,223 +1,154 @@
 package org.mtr.mod.resource;
 
-import org.mtr.libraries.it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import org.mtr.libraries.it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import org.mtr.libraries.it.unimi.dsi.fastutil.objects.ObjectArraySet;
 import org.mtr.mapping.holder.Matrix4f;
+import org.mtr.mapping.mapper.GraphicsHolder;
+import org.mtr.mapping.mapper.OptimizedModel;
+import org.mtr.mapping.mapper.OptimizedRenderer;
 import org.mtr.mapping.render.batch.MaterialProperties;
-import org.mtr.mod.render.GpuObjDebugStats;
+import org.mtr.mapping.render.tool.Utilities;
+import org.mtr.mod.render.GpuObjRenderer;
 import org.mtr.mod.render.ObjBatchKey;
-import org.mtr.mod.render.StoredMatrixTransformations;
 import org.mtr.mod.render.StaticObjMesh;
 
 import javax.annotation.Nullable;
-import java.util.Arrays;
-import java.util.Objects;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.function.Supplier;
 
-public final class VehicleGpuCache {
+/** One condition and door state. The ordinary model remains usable across graphics setting changes. */
+final class VehicleGpuCache {
 
-	public static final VehicleGpuCache EMPTY = new VehicleGpuCache(new Object2ObjectOpenHashMap<>(), new Object2ObjectOpenHashMap<>(), new Object2ObjectOpenHashMap<>());
-	public final Object2ObjectOpenHashMap<PartCondition, ObjectArrayList<Part>> partsByCondition;
-	public final Object2ObjectOpenHashMap<PartCondition, ObjectArrayList<FallbackPart>> fallbackPartsByCondition;
-	public final ObjectArrayList<ConditionBucket> conditionBuckets = new ObjectArrayList<>();
-	public final boolean hasParts;
+	private final List<Entry> entries = new ArrayList<>();
+	private final List<Group> groups = new ArrayList<>();
+	private OptimizedModel fallback;
+	private boolean prepared;
 
-	public VehicleGpuCache(
-			Object2ObjectOpenHashMap<PartCondition, ObjectArrayList<Part>> partsByCondition,
-			Object2ObjectOpenHashMap<PartCondition, ObjectArrayList<FallbackPart>> fallbackPartsByCondition,
-			Object2ObjectOpenHashMap<PartCondition, PlacementStats> placementStatsByCondition
-	) {
-		this.partsByCondition = partsByCondition;
-		this.fallbackPartsByCondition = fallbackPartsByCondition;
-		final ObjectArraySet<PartCondition> partConditions = new ObjectArraySet<>();
-		partConditions.addAll(partsByCondition.keySet());
-		partConditions.addAll(fallbackPartsByCondition.keySet());
-		partConditions.addAll(placementStatsByCondition.keySet());
-		partConditions.forEach(partCondition -> {
-			final ObjectArrayList<Part> parts = partsByCondition.getOrDefault(partCondition, new ObjectArrayList<>());
-			final ObjectArrayList<FallbackPart> fallbackParts = fallbackPartsByCondition.getOrDefault(partCondition, new ObjectArrayList<>());
-			final PlacementStats placementStats = placementStatsByCondition.get(partCondition);
-			conditionBuckets.add(new ConditionBucket(partCondition, parts, fallbackParts, placementStats == null ? 0 : placementStats.supportedPlacementCount, placementStats == null ? new long[GpuObjDebugStats.VehicleFallbackReason.values().length] : placementStats.copyUnsupportedReasonCounts()));
-		});
-		hasParts = conditionBuckets.stream().anyMatch(conditionBucket -> !conditionBucket.parts.isEmpty() || !conditionBucket.fallbackParts.isEmpty());
+	static OptimizedModelWrapper bake(@Nullable ObjectArrayList<OptimizedModelWrapper.MaterialGroupWrapper> materials, @Nullable ObjectArrayList<OptimizedModelWrapper.ObjModelWrapper> objects) {
+		final OptimizedModelWrapper blocks = OptimizedModelWrapper.fromMaterialGroups(materials);
+		if (!OptimizedRenderer.hasOptimizedRendering() || objects == null || objects.stream().noneMatch(object -> object.gpuPart != null)) {
+			return new OptimizedModelWrapper(blocks, OptimizedModelWrapper.fromObjModels(objects));
+		}
+
+		final VehicleGpuCache cache = new VehicleGpuCache();
+		final List<OptimizedModel> all = new ArrayList<>();
+		if (blocks.optimizedModel != null) {
+			cache.entries.add(new Entry(blocks.optimizedModel, null));
+			all.add(blocks.optimizedModel);
+		}
+		for (final OptimizedModelWrapper.ObjModelWrapper object : objects) {
+			// Combining OptimizedModels shares the uploaded vertex arrays. Never parse or upload a fallback per placement.
+			final OptimizedModel model = OptimizedModel.fromObjModels(Collections.singletonList(object.objModel));
+			cache.entries.add(new Entry(model, object.gpuPart));
+			all.add(model);
+		}
+		return new OptimizedModelWrapper(combine(all), cache);
 	}
 
-	public static PlacementStats getOrCreatePlacementStats(Object2ObjectOpenHashMap<PartCondition, PlacementStats> placementStatsByCondition, PartCondition condition) {
-		return placementStatsByCondition.computeIfAbsent(condition, key -> new PlacementStats());
+	@Nullable
+	private static OptimizedModel combine(List<OptimizedModel> models) {
+		return models.isEmpty() ? null : models.size() == 1 ? models.get(0) : new OptimizedModel(models.toArray(new OptimizedModel[0]));
 	}
 
-	public static final class PlacementStats {
-
-		private long supportedPlacementCount;
-		private final long[] unsupportedReasonCounts = new long[GpuObjDebugStats.VehicleFallbackReason.values().length];
-
-		public void incrementSupportedPlacementCount() {
-			supportedPlacementCount++;
-		}
-
-		public void addSupportedPlacementCount(long count) {
-			supportedPlacementCount += count;
-		}
-
-		public void incrementUnsupportedReasonCount(GpuObjDebugStats.VehicleFallbackReason reason) {
-			unsupportedReasonCounts[reason.ordinal()]++;
-		}
-
-		public void addUnsupportedReasonCount(GpuObjDebugStats.VehicleFallbackReason reason, long count) {
-			unsupportedReasonCounts[reason.ordinal()] += count;
-		}
-
-		private long[] copyUnsupportedReasonCounts() {
-			return Arrays.copyOf(unsupportedReasonCounts, unsupportedReasonCounts.length);
-		}
-	}
-
-	public static final class ConditionBucket {
-
-		public final PartCondition condition;
-		public final ObjectArrayList<Part> parts;
-		public final ObjectArrayList<PartGroup> partGroups;
-		public final ObjectArrayList<FallbackPart> fallbackParts;
-		public final long supportedPlacementCount;
-		private final long[] unsupportedPlacementCounts;
-
-		private ConditionBucket(PartCondition condition, ObjectArrayList<Part> parts, ObjectArrayList<FallbackPart> fallbackParts, long supportedPlacementCount, long[] unsupportedPlacementCounts) {
-			this.condition = condition;
-			this.parts = parts;
-			partGroups = createPartGroups(parts);
-			this.fallbackParts = fallbackParts;
-			this.supportedPlacementCount = supportedPlacementCount;
-			this.unsupportedPlacementCounts = unsupportedPlacementCounts;
-		}
-
-		public long getUnsupportedPlacementCount(GpuObjDebugStats.VehicleFallbackReason reason) {
-			return unsupportedPlacementCounts[reason.ordinal()];
-		}
-
-		public long getTotalUnsupportedPlacementCount() {
-			long count = 0;
-			for (final long unsupportedPlacementCount : unsupportedPlacementCounts) {
-				count += unsupportedPlacementCount;
+	private void prepare() {
+		groups.clear();
+		final List<OptimizedModel> remaining = new ArrayList<>();
+		for (final Entry entry : entries) {
+			final Part part = entry.part;
+			final GpuObjModelWrapper model = part == null ? null : part.source.get();
+			if (model == null || !model.canInstance(part.name)) {
+				remaining.add(entry.model);
+			} else {
+				for (final StaticObjMesh mesh : model.getMeshes(part.name)) {
+					groups.add(new Group(model, mesh, part));
+				}
 			}
-			return count;
 		}
+		fallback = combine(remaining);
+		prepared = true;
 	}
 
-	public static final class PartGroup {
-
-		public final StaticObjMesh mesh;
-		public final ObjBatchKey batchKey;
-		public final MaterialProperties materialProperties;
-		public final ObjectArrayList<Part> parts = new ObjectArrayList<>();
-
-		private PartGroup(Part part) {
-			mesh = part.mesh;
-			batchKey = part.batchKey;
-			materialProperties = part.materialProperties;
+	void queue(OptimizedRenderer renderer, GraphicsHolder graphics, int color, int light) {
+		if (!prepared || hasExpiredModel()) {
+			prepare();
 		}
-	}
-
-	public static final class FallbackPart {
-
-		public final PartCondition condition;
-		public final GpuObjDebugStats.VehicleFallbackReason reason;
-		public final String debugSampleId;
-		@Nullable
-		private final OptimizedModelWrapper model;
-
-		public FallbackPart(PartCondition condition, @Nullable OptimizedModelWrapper model, GpuObjDebugStats.VehicleFallbackReason reason, String debugSampleId) {
-			this.condition = condition;
-			this.model = model;
-			this.reason = reason;
-			this.debugSampleId = debugSampleId;
+		if (fallback != null) {
+			renderer.queue(fallback, graphics, color, light);
 		}
-
-		@Nullable
-		public OptimizedModelWrapper getOrCreateModel() {
-			return model;
+		if (groups.isEmpty()) {
+			return;
 		}
-
-		public String describeQueueState(boolean renderable) {
-			return String.format("condition=%s reason=%s renderable=%s sample=%s", condition, reason.label, renderable, debugSampleId);
-		}
-	}
-
-	public static final class Part {
-
-		public final PartCondition condition;
-		public final StaticObjMesh mesh;
-		public final ObjBatchKey batchKey;
-		public final MaterialProperties materialProperties;
-		public final Matrix4f localTransform;
-		public final StoredMatrixTransformations normalReferenceLocalTransformations;
-		public final String debugSampleId;
-		@Nullable
-		private final Supplier<OptimizedModelWrapper> normalReferenceModelSupplier;
-		@Nullable
-		private OptimizedModelWrapper normalReferenceModel;
-
-		public Part(PartCondition condition, StaticObjMesh mesh, ObjBatchKey batchKey, MaterialProperties materialProperties, Matrix4f localTransform, StoredMatrixTransformations normalReferenceLocalTransformations, String debugSampleId, @Nullable Supplier<OptimizedModelWrapper> normalReferenceModelSupplier) {
-			this.condition = condition;
-			this.mesh = mesh;
-			this.batchKey = batchKey;
-			this.materialProperties = materialProperties;
-			this.localTransform = localTransform;
-			this.normalReferenceLocalTransformations = normalReferenceLocalTransformations;
-			this.debugSampleId = debugSampleId;
-			this.normalReferenceModelSupplier = normalReferenceModelSupplier;
-		}
-
-		@Nullable
-		public OptimizedModelWrapper getOrCreateNormalReferenceModel() {
-			if (normalReferenceModel == null && normalReferenceModelSupplier != null) {
-				normalReferenceModel = normalReferenceModelSupplier.get();
+		final Matrix4f world = graphics.copyPositionMatrix();
+		final Matrix4f draw = new Matrix4f();
+		final int packedLight = Utilities.exchangeLightmapUVBits(light);
+		for (int i = 0; i < groups.size(); i++) {
+			final Group group = groups.get(i);
+			group.model.touch();
+			final GpuObjRenderer.MeshEntry entry = GpuObjRenderer.INSTANCE.beginQueue(group.key, group.mesh);
+			for (int j = 0; j < group.placements.size(); j++) {
+				entry.add(draw.set(world).multiply(group.placements.get(j)), packedLight, color);
 			}
-			return normalReferenceModel;
 		}
 	}
 
-	private static ObjectArrayList<PartGroup> createPartGroups(ObjectArrayList<Part> parts) {
-		final ObjectArrayList<PartGroup> partGroups = new ObjectArrayList<>();
-		final Object2ObjectOpenHashMap<PartGroupKey, PartGroup> partGroupsByKey = new Object2ObjectOpenHashMap<>();
-		parts.forEach(part -> {
-			final PartGroupKey key = new PartGroupKey(part.batchKey, part.mesh);
-			PartGroup partGroup = partGroupsByKey.get(key);
-			if (partGroup == null) {
-				partGroup = new PartGroup(part);
-				partGroupsByKey.put(key, partGroup);
-				partGroups.add(partGroup);
-			}
-			partGroup.parts.add(part);
-		});
-		return partGroups;
-	}
-
-	private static final class PartGroupKey {
-
-		private final ObjBatchKey batchKey;
-		private final StaticObjMesh mesh;
-
-		private PartGroupKey(ObjBatchKey batchKey, StaticObjMesh mesh) {
-			this.batchKey = batchKey;
-			this.mesh = mesh;
-		}
-
-		@Override
-		public boolean equals(Object object) {
-			if (this == object) {
+	private boolean hasExpiredModel() {
+		for (int i = 0; i < groups.size(); i++) {
+			if (groups.get(i).model.isClosed()) {
 				return true;
 			}
-			if (!(object instanceof PartGroupKey)) {
-				return false;
-			}
-			final PartGroupKey that = (PartGroupKey) object;
-			return Objects.equals(batchKey, that.batchKey) && mesh == that.mesh;
+		}
+		return false;
+	}
+
+	static Matrix4f localTransform(float x, float y, float z, boolean flipped) {
+		// ObjModel.addTransformation translates vertices before rotating them about the origin.
+		final Matrix4f matrix = Utilities.create();
+		if (flipped) {
+			matrix.rotateY((float) Math.PI);
+		}
+		return matrix.translate(x, y, z);
+	}
+
+	static final class Part {
+		private final Supplier<GpuObjModelWrapper> source;
+		private final String name;
+		private final RenderStage stage;
+		private final List<Supplier<Matrix4f>> placements = new ArrayList<>();
+
+		Part(Supplier<GpuObjModelWrapper> source, String name, RenderStage stage) {
+			this.source = source;
+			this.name = name;
+			this.stage = stage;
 		}
 
-		@Override
-		public int hashCode() {
-			return Objects.hash(batchKey, System.identityHashCode(mesh));
+		void addPlacement(float x, float y, float z, boolean flipped) {
+			placements.add(() -> localTransform(x, y, z, flipped));
+		}
+	}
+
+	private static final class Entry {
+		private final OptimizedModel model;
+		@Nullable
+		private final Part part;
+
+		private Entry(OptimizedModel model, @Nullable Part part) {
+			this.model = model;
+			this.part = part;
+		}
+	}
+
+	private static final class Group {
+		private final GpuObjModelWrapper model;
+		private final StaticObjMesh mesh;
+		private final ObjBatchKey key;
+		private final List<Matrix4f> placements = new ArrayList<>();
+
+		private Group(GpuObjModelWrapper model, StaticObjMesh mesh, Part part) {
+			this.model = model;
+			this.mesh = mesh;
+			key = new ObjBatchKey(part.stage, new MaterialProperties(part.stage.shaderType, mesh.texture, null));
+			part.placements.forEach(placement -> placements.add(placement.get()));
 		}
 	}
 }
