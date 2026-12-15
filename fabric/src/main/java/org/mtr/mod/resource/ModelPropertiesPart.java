@@ -111,6 +111,29 @@ public final class ModelPropertiesPart extends ModelPropertiesPartSchema impleme
 	 * Writes to the collective vehicle model parts (one with doors, one without doors).
 	 * If this part is a door, create an optimized model to be rendered later.
 	 */
+	boolean collectWeatherCoverNames(ObjectSet<String> groupNames) {
+		if (type != PartType.WEATHER_COVER) {
+			return false;
+		}
+		groupNames.addAll(names);
+		return true;
+	}
+
+	void collectWeatherCover(Map<String, MutableBox> groups, PositionDefinitions definitions, ObjectArraySet<Box> output) {
+		final MutableBox bounds = new MutableBox();
+		names.forEach(name -> {
+			final MutableBox group = groups.get(name);
+			if (group != null) {
+				bounds.add(group);
+			}
+		});
+		positionDefinitions.forEach(name -> definitions.getPositionDefinition(name, (positions, flipped) -> addWeatherCover(bounds, positions, flipped, output)));
+	}
+
+	private static void addWeatherCover(MutableBox bounds, ObjectArrayList<PartPosition> positions, ObjectArrayList<PartPosition> positionsFlipped, ObjectArraySet<Box> output) {
+		iteratePositions(positions, positionsFlipped, (x, y, z, flipped) -> bounds.getAll().forEach(box -> output.add(addBox(box, x, y, z, flipped))));
+	}
+
 	public void writeCache(
 			Identifier texture,
 			Object2ObjectOpenHashMap<String, ObjectObjectImmutablePair<ModelPartExtension, MutableBox>> nameToPart,
@@ -169,7 +192,7 @@ public final class ModelPropertiesPart extends ModelPropertiesPartSchema impleme
 					iteratePositions(positions, positionsFlipped, (x, y, z, flipped) -> mutableBox.getAll().forEach(box -> doorways.add(addBox(box, x, y, z, flipped))));
 					break;
 				case WEATHER_COVER:
-					iteratePositions(positions, positionsFlipped, (x, y, z, flipped) -> mutableBox.getAll().forEach(box -> weatherCoverBoxes.add(addBox(box, x, y, z, flipped))));
+					addWeatherCover(mutableBox, positions, positionsFlipped, weatherCoverBoxes);
 					break;
 			}
 		}));

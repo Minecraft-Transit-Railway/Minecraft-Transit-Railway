@@ -35,7 +35,7 @@ public final class VehicleResource extends VehicleResourceSchema {
 	@Nullable
 	private final LegacyVehicleSupplier<ObjectArrayList<VehicleModel>> extraModelsSupplier;
 	private final Int2ObjectAVLTreeMap<Int2ObjectAVLTreeMap<ObjectArrayList<VehicleModel>>> allModels = new Int2ObjectAVLTreeMap<>();
-	private final Int2ObjectAVLTreeMap<Int2ObjectAVLTreeMap<CachedResource<CachedResource<CachedResource<VehicleResourceCacheHolder>>>>> cachedVehicleResource = new Int2ObjectAVLTreeMap<>();
+	private final Int2ObjectAVLTreeMap<Int2ObjectAVLTreeMap<CachedResource<CarResources>>> cachedVehicleResource = new Int2ObjectAVLTreeMap<>();
 
 	private static final boolean[][] CHRISTMAS_LIGHT_STAGES = {
 			{true, false, false, false},
@@ -196,12 +196,28 @@ public final class VehicleResource extends VehicleResourceSchema {
 	}
 
 	@Nullable
-	public VehicleResourceCache getCachedVehicleResource(int carNumber, int totalCars, boolean force) {
+	private CarResources getCarResources(int carNumber, int totalCars, boolean force) {
 		final int newCarNumber = extraModelsSupplier == null ? 0 : carNumber;
 		final int newTotalCars = extraModelsSupplier == null ? 0 : totalCars;
-		final CachedResource<CachedResource<VehicleResourceCacheHolder>> data1 = cachedVehicleResource.computeIfAbsent(newCarNumber, key -> new Int2ObjectAVLTreeMap<>()).computeIfAbsent(newTotalCars, key -> cachedVehicleResourceInitializer(newCarNumber, newTotalCars, force)).getData(force);
-		if (data1 != null) {
-			final CachedResource<VehicleResourceCacheHolder> data2 = data1.getData(force);
+		return cachedVehicleResource.computeIfAbsent(newCarNumber, key -> new Int2ObjectAVLTreeMap<>()).computeIfAbsent(newTotalCars, key -> cachedVehicleResourceInitializer(newCarNumber, newTotalCars, force)).getData(force);
+	}
+
+	public ObjectImmutableList<Box> getWeatherCoverBoxes(int carNumber, int totalCars) {
+		final CarResources car = getCarResources(carNumber, totalCars, false);
+		if (car != null) {
+			final ObjectImmutableList<Box> boxes = car.weather.getData(false);
+			if (boxes != null) {
+				return boxes;
+			}
+		}
+		return ObjectImmutableList.of();
+	}
+
+	@Nullable
+	public VehicleResourceCache getCachedVehicleResource(int carNumber, int totalCars, boolean force) {
+		final CarResources car = getCarResources(carNumber, totalCars, force);
+		if (car != null) {
+			final CachedResource<VehicleResourceCacheHolder> data2 = car.render.getData(force);
 			if (data2 != null) {
 				final VehicleResourceCacheHolder data3 = data2.getData(force);
 				if (data3 != null) {
@@ -395,7 +411,7 @@ public final class VehicleResource extends VehicleResourceSchema {
 		});
 	}
 
-	private CachedResource<CachedResource<CachedResource<VehicleResourceCacheHolder>>> cachedVehicleResourceInitializer(int carNumber, int totalCars, boolean force) {
+	private CachedResource<CarResources> cachedVehicleResourceInitializer(int carNumber, int totalCars, boolean force) {
 		final int modelLifespan = shouldPreload ? Integer.MAX_VALUE : VehicleModel.MODEL_LIFESPAN;
 		return new CachedResource<>(() -> {
 			final ObjectArrayList<VehicleModel> allModelsList = allModels.computeIfAbsent(carNumber, key -> new Int2ObjectAVLTreeMap<>()).computeIfAbsent(totalCars, key -> new ObjectArrayList<>());
@@ -416,7 +432,12 @@ public final class VehicleResource extends VehicleResourceSchema {
 			modelsToInitialize.addAll(bogie1Models);
 			modelsToInitialize.addAll(bogie2Models);
 
-			return new CachedResource<>(() -> {
+			final CachedResource<ObjectImmutableList<Box>> weather = new CachedResource<>(() -> {
+				final ObjectArrayList<Box> result = new ObjectArrayList<>();
+				allModelsList.forEach(model -> model.collectWeatherCover(result));
+				return new ObjectImmutableList<>(result);
+			}, modelLifespan);
+			final CachedResource<CachedResource<VehicleResourceCacheHolder>> render = new CachedResource<>(() -> {
 				for (final VehicleModel vehicleModel : modelsToInitialize) {
 					final DynamicVehicleModel dynamicVehicleModel = vehicleModel.cachedModel.getData(force);
 					if (dynamicVehicleModel == null) {
@@ -437,6 +458,9 @@ public final class VehicleResource extends VehicleResourceSchema {
 
 				final ObjectArrayList<Box> doorways = new ObjectArrayList<>();
 				forEachNonNull(allModelsList, dynamicVehicleModel -> dynamicVehicleModel.writeFloorsAndDoorways(floors, doorways, weatherCoverBoxes, materialGroupsModel, materialGroupsModelDoorsClosed, objModelsModel, objModelsModelDoorsClosed), force);
+
+				final ObjectImmutableList<Box> boxes = new ObjectImmutableList<>(weatherCoverBoxes);
+				weather.setData(boxes);
 
 				if (floors.isEmpty() && doorways.isEmpty()) {
 					Init.LOGGER.info("[{}] No floors or doorways found in vehicle models", id);
@@ -460,10 +484,22 @@ public final class VehicleResource extends VehicleResourceSchema {
 					final CachedResource<Object2ObjectOpenHashMap<PartCondition, OptimizedModelWrapper>> optimizedModelsDoorsClosed = writeToOptimizedModels(materialGroupsModelDoorsClosed, objModelsModelDoorsClosed, modelLifespan);
 					final CachedResource<Object2ObjectOpenHashMap<PartCondition, OptimizedModelWrapper>> optimizedModelsBogie1 = writeToOptimizedModels(materialGroupsBogie1Model, objModelsBogie1Model, modelLifespan);
 					final CachedResource<Object2ObjectOpenHashMap<PartCondition, OptimizedModelWrapper>> optimizedModelsBogie2 = writeToOptimizedModels(materialGroupsBogie2Model, objModelsBogie2Model, modelLifespan);
-					return new VehicleResourceCacheHolder(new ObjectImmutableList<>(floors), new ObjectImmutableList<>(doorways), new ObjectImmutableList<>(weatherCoverBoxes), optimizedModels, optimizedModelsDoorsClosed, optimizedModelsBogie1, optimizedModelsBogie2);
+					return new VehicleResourceCacheHolder(new ObjectImmutableList<>(floors), new ObjectImmutableList<>(doorways), boxes, optimizedModels, optimizedModelsDoorsClosed, optimizedModelsBogie1, optimizedModelsBogie2);
 				}, modelLifespan);
 			}, modelLifespan);
+			return new CarResources(render, weather);
 		}, modelLifespan);
+	}
+
+	private static final class CarResources {
+
+		private final CachedResource<CachedResource<VehicleResourceCacheHolder>> render;
+		private final CachedResource<ObjectImmutableList<Box>> weather;
+
+		private CarResources(CachedResource<CachedResource<VehicleResourceCacheHolder>> render, CachedResource<ObjectImmutableList<Box>> weather) {
+			this.render = render;
+			this.weather = weather;
+		}
 	}
 
 	private Supplier<VehicleSoundBase> createVehicleSoundBaseInitializer() {

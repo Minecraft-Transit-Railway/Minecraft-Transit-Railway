@@ -36,6 +36,12 @@ public final class CachedResource<T> {
 		return data;
 	}
 
+	// Reuse data that another cache has already produced without consuming a fetch slot.
+	void setData(T value) {
+		data = value;
+		expiry = System.currentTimeMillis() + lifespan;
+	}
+
 	public static void tick() {
 		canFetchCache = true;
 		final long currentMillis = System.currentTimeMillis();
