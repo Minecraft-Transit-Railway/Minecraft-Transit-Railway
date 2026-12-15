@@ -1,104 +1,94 @@
 package org.mtr.mod.client;
 
-import org.mtr.core.data.VehicleCar;
-import org.mtr.core.tool.Vector;
 import org.mtr.libraries.it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import org.mtr.libraries.it.unimi.dsi.fastutil.objects.ObjectImmutableList;
-import org.mtr.libraries.it.unimi.dsi.fastutil.objects.ObjectObjectImmutablePair;
 import org.mtr.mapping.holder.Box;
-import org.mtr.mapping.holder.ClientPlayerEntity;
-import org.mtr.mapping.holder.MinecraftClient;
 import org.mtr.mapping.holder.Vector3d;
-import org.mtr.mod.InitClient;
-import org.mtr.mod.data.VehicleExtension;
 import org.mtr.mod.render.PositionAndRotation;
 import org.mtr.mod.render.RenderVehicleHelper;
-import org.mtr.mod.resource.VehicleResourceCache;
+
+import java.util.Arrays;
+import java.util.List;
 
 public final class VehicleWeatherCover {
 
-	private static final double WEATHER_COVER_CHECK_PADDING = 2;
-	private static final ObjectArrayList<CachedWeatherCover> cachedWeatherCovers = new ObjectArrayList<>();
-	private static long cachedGameTick = Long.MIN_VALUE;
+	// Vanilla draws up to ten columns each side of the camera.
+	private static final int RADIUS = 10;
+	private static final int SIZE = RADIUS * 2 + 1;
+	private static final int[] heights = new int[SIZE * SIZE];
+	private static final ObjectArrayList<WeatherCoverGeometry> roofs = new ObjectArrayList<>();
+	private static int originX, originZ;
+	private static boolean heightsReady;
+	private static boolean playerCovered;
 
-	public static boolean hasWeatherCoverAt(double x, double y, double z) {
-		refreshCache();
+	public static void beginFrame(double cameraX, double cameraZ) {
+		originX = (int) Math.floor(cameraX) - RADIUS;
+		originZ = (int) Math.floor(cameraZ) - RADIUS;
+		roofs.clear();
+		heightsReady = false;
+		playerCovered = false;
+	}
 
-		for (final CachedWeatherCover cachedWeatherCover : cachedWeatherCovers) {
-			if (cachedWeatherCover.hasWeatherCoverAt(x, y, z)) {
-				return true;
-			}
+	public static boolean isNearby(PositionAndRotation pose, Vector3d origin, double longestDimension) {
+		final double radius = longestDimension + 2;
+		final double x = pose.position.x + origin.getXMapped();
+		final double z = pose.position.z + origin.getZMapped();
+		return x >= originX - radius && x <= originX + SIZE + radius
+				&& z >= originZ - radius && z <= originZ + SIZE + radius;
+	}
+
+	public static void addCar(PositionAndRotation pose, Vector3d origin, List<Box> boxes, Vector3d playerPosition) {
+		if (boxes.isEmpty()) {
+			return;
 		}
 
-		return false;
+		// Riding poses are relative to the rendering entity. Rain uses world coordinates.
+		addRoof(new WeatherCoverGeometry(pose.position.x + origin.getXMapped(), pose.position.y + origin.getYMapped(), pose.position.z + origin.getZMapped(), pose.yaw, pose.pitch, boxes));
+		if (!playerCovered) {
+			for (final Box box : boxes) {
+				if (RenderVehicleHelper.isBelowWeatherCover(box, playerPosition.getXMapped(), playerPosition.getYMapped(), playerPosition.getZMapped())) {
+					playerCovered = true;
+					break;
+				}
+			}
+		}
+	}
+
+	static void addRoof(WeatherCoverGeometry roof) {
+		roofs.add(roof);
+		heightsReady = false;
 	}
 
 	public static boolean hasWeatherCoverAtPlayer() {
-		final ClientPlayerEntity clientPlayerEntity = MinecraftClient.getInstance().getPlayerMapped();
-		return clientPlayerEntity != null && hasWeatherCoverAt(clientPlayerEntity.getX(), clientPlayerEntity.getY(), clientPlayerEntity.getZ());
+		return playerCovered;
 	}
 
-	private static void refreshCache() {
-		final long gameTick = InitClient.getGameMillis() / 50;
-		if (cachedGameTick == gameTick) {
-			return;
-		}
-
-		cachedGameTick = gameTick;
-		cachedWeatherCovers.clear();
-
-		for (final VehicleExtension vehicle : MinecraftClientData.getInstance().vehicles) {
-			final ObjectArrayList<ObjectObjectImmutablePair<VehicleCar, ObjectArrayList<ObjectObjectImmutablePair<Vector, Vector>>>> vehicleCarsAndPositions = vehicle.getSmoothedVehicleCarsAndPositions(0);
-			for (int carNumber = 0; carNumber < vehicleCarsAndPositions.size(); carNumber++) {
-				addCachedWeatherCover(vehicle, vehicleCarsAndPositions.get(carNumber), carNumber);
+	public static boolean isRainParticleCovered(double x, double y, double z) {
+		for (int i = 0; i < roofs.size(); i++) {
+			if (roofs.get(i).heightAt(x, z) > y) {
+				return true;
 			}
 		}
+		return false;
 	}
 
-	private static void addCachedWeatherCover(VehicleExtension vehicle, ObjectObjectImmutablePair<VehicleCar, ObjectArrayList<ObjectObjectImmutablePair<Vector, Vector>>> vehicleCarAndPosition, int carNumber) {
-		final VehicleCar vehicleCar = vehicleCarAndPosition.left();
-		final VehicleResourceCache[] vehicleResourceCache = {null};
-		CustomResourceLoader.getVehicleById(vehicle.getTransportMode(), vehicleCar.getVehicleId(), vehicleResourceDetails -> vehicleResourceCache[0] = vehicleResourceDetails.left().getCachedVehicleResource(carNumber, vehicle.vehicleExtraData.immutableVehicleCars.size(), false));
-		if (vehicleResourceCache[0] == null || vehicleResourceCache[0].weatherCoverBoxes.isEmpty()) {
-			return;
+	public static int getRainBottomY(int x, int z, int vanillaY) {
+		if (roofs.isEmpty()) {
+			return vanillaY;
 		}
-
-		final ObjectArrayList<PositionAndRotation> bogiePositions = new ObjectArrayList<>();
-		vehicleCarAndPosition.right().forEach(bogiePositionPair -> bogiePositions.add(new PositionAndRotation(bogiePositionPair.left(), bogiePositionPair.right(), true)));
-		final PositionAndRotation positionAndRotation = new PositionAndRotation(bogiePositions, vehicleCar, vehicle.getTransportMode().hasPitchAscending || vehicle.getTransportMode().hasPitchDescending);
-		final double longestDimension = vehicle.persistentVehicleData.longestDimensions[carNumber] + WEATHER_COVER_CHECK_PADDING;
-		cachedWeatherCovers.add(new CachedWeatherCover(positionAndRotation, longestDimension, vehicleResourceCache[0].weatherCoverBoxes));
-	}
-
-	private static final class CachedWeatherCover {
-
-		private final PositionAndRotation positionAndRotation;
-		private final double longestDimension;
-		private final ObjectImmutableList<Box> weatherCoverBoxes;
-
-		private CachedWeatherCover(PositionAndRotation positionAndRotation, double longestDimension, ObjectImmutableList<Box> weatherCoverBoxes) {
-			this.positionAndRotation = positionAndRotation;
-			this.longestDimension = longestDimension;
-			this.weatherCoverBoxes = weatherCoverBoxes;
+		final int dx = x - originX;
+		final int dz = z - originZ;
+		if (dx < 0 || dx >= SIZE || dz < 0 || dz >= SIZE) {
+			return vanillaY;
 		}
-
-		private boolean hasWeatherCoverAt(double x, double y, double z) {
-			if (Math.abs(x - positionAndRotation.position.x) > longestDimension || Math.abs(y - positionAndRotation.position.y) > longestDimension || Math.abs(z - positionAndRotation.position.z) > longestDimension) {
-				return false;
+		// Only rasterize on frames that actually render precipitation.
+		if (!heightsReady) {
+			Arrays.fill(heights, Integer.MIN_VALUE);
+			for (final WeatherCoverGeometry roof : roofs) {
+				roof.writeHeights(heights, SIZE, originX, originZ);
 			}
-
-			final Vector3d relativePosition = positionAndRotation.transformBackwards(new Vector3d(x, y, z), Vector3d::rotateX, Vector3d::rotateY, Vector3d::add);
-			final double relativeX = relativePosition.getXMapped();
-			final double relativeY = relativePosition.getYMapped();
-			final double relativeZ = relativePosition.getZMapped();
-			for (final Box weatherCoverBox : weatherCoverBoxes) {
-				if (RenderVehicleHelper.isBelowWeatherCover(weatherCoverBox, relativeX, relativeY, relativeZ)) {
-					return true;
-				}
-			}
-
-			return false;
+			heightsReady = true;
 		}
+		return Math.max(vanillaY, heights[dz * SIZE + dx]);
 	}
 
 	private VehicleWeatherCover() {

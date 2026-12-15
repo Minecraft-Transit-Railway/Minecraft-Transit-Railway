@@ -99,7 +99,7 @@ public class BuildTools {
 				String.format("\t@Inject(method = \"%s\", at = @At(\"RETURN\"), cancellable = true)", rainMethod),
 				String.format("\tprivate void %s(CallbackInfoReturnable<Boolean> callbackInfoReturnable) {", rainMethod),
 				"\t\tfinal Entity entity = (Entity) (Object) this;",
-				String.format("\t\tif (callbackInfoReturnable.getReturnValueZ() && entity instanceof %s && VehicleWeatherCover.hasWeatherCoverAt(entity.getX(), entity.getY(), entity.getZ())) {", playerClass),
+				String.format("\t\tif (callbackInfoReturnable.getReturnValueZ() && entity instanceof %s && VehicleWeatherCover.hasWeatherCoverAtPlayer()) {", playerClass),
 				"\t\t\tcallbackInfoReturnable.setReturnValue(false);",
 				"\t\t}",
 				"\t}",
@@ -111,32 +111,33 @@ public class BuildTools {
 	private void createWorldRendererWeatherMixin(Path mixinPath) throws IOException {
 		final boolean fabric = isFabric();
 		final boolean legacyForge = isLegacyForge();
-		final boolean oldPrecipitation = isOldPrecipitationApi();
+		final boolean positionHeightmap = majorVersion < 18;
 		final String worldRendererClass = fabric || legacyForge ? "WorldRenderer" : "LevelRenderer";
 		final String clientWorldClass = fabric || legacyForge ? "ClientWorld" : "ClientLevel";
 		final String particleClass = fabric ? "ParticleEffect" : legacyForge ? "IParticleData" : "ParticleOptions";
 		final String soundCategoryClass = fabric || legacyForge ? "SoundCategory" : "SoundSource";
 		final String weatherMethod = fabric ? "renderWeather" : "renderSnowAndRain";
 		final String rainTickMethod = fabric ? "tickRainSplashing" : "tickRain";
-		final String precipitationTarget;
-		final String precipitationMethodSignature;
-		final String precipitationReturn;
-		if (oldPrecipitation) {
-			final String precipitationType = legacyForge ? "RainType" : "Precipitation";
-			precipitationTarget = legacyForge
-					? "Lnet/minecraft/world/biome/Biome;getPrecipitation()Lnet/minecraft/world/biome/Biome$RainType;"
-					: fabric ? "Lnet/minecraft/world/biome/Biome;getPrecipitation()Lnet/minecraft/world/biome/Biome$Precipitation;" : "Lnet/minecraft/world/level/biome/Biome;getPrecipitation()Lnet/minecraft/world/level/biome/Biome$Precipitation;";
-			precipitationMethodSignature = String.format("\tprivate Biome.%s %sGetPrecipitation(Biome biome) {", precipitationType, weatherMethod);
-			precipitationReturn = String.format("\t\treturn VehicleWeatherCover.hasWeatherCoverAtPlayer() ? Biome.%s.NONE : biome.getPrecipitation();", precipitationType);
-		} else if (fabric) {
-			precipitationTarget = "Lnet/minecraft/world/biome/Biome;getPrecipitation(Lnet/minecraft/util/math/BlockPos;)Lnet/minecraft/world/biome/Biome$Precipitation;";
-			precipitationMethodSignature = String.format("\tprivate Biome.Precipitation %sGetPrecipitation(Biome biome, BlockPos blockPos) {", weatherMethod);
-			precipitationReturn = "\t\treturn VehicleWeatherCover.hasWeatherCoverAt(blockPos.getX() + 0.5, blockPos.getY(), blockPos.getZ() + 0.5) ? Biome.Precipitation.NONE : biome.getPrecipitation(blockPos);";
-		} else {
-			precipitationTarget = "Lnet/minecraft/world/level/biome/Biome;getPrecipitationAt(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/biome/Biome$Precipitation;";
-			precipitationMethodSignature = String.format("\tprivate Biome.Precipitation %sGetPrecipitation(Biome biome, BlockPos blockPos) {", weatherMethod);
-			precipitationReturn = "\t\treturn VehicleWeatherCover.hasWeatherCoverAt(blockPos.getX() + 0.5, blockPos.getY(), blockPos.getZ() + 0.5) ? Biome.Precipitation.NONE : biome.getPrecipitationAt(blockPos);";
-		}
+		// Vanilla clamps both ends of each rain/snow column to this height, even for roofs above the view.
+		final String worldClass = fabric || legacyForge ? "World" : "Level";
+		final String worldPath = fabric || legacyForge ? "net.minecraft.world.World" : "net.minecraft.world.level.Level";
+		final String heightmapPath = fabric ? "net.minecraft.world.Heightmap" : legacyForge ? "net.minecraft.world.gen.Heightmap" : "net.minecraft.world.level.levelgen.Heightmap";
+		final String heightmapType = fabric || legacyForge ? "Type" : "Types";
+		final String blockPosPath = fabric || legacyForge ? "net.minecraft.util.math.BlockPos" : "net.minecraft.core.BlockPos";
+		final String heightMethod = positionHeightmap ? (fabric ? "getTopPosition" : "getHeightmapPos") : (fabric ? "getTopY" : "getHeight");
+		final String heightDescriptor = positionHeightmap ? "L" + blockPosPath + ";)L" + blockPosPath + ";" : "II)I";
+		final String heightTarget = String.format("L%s;%s(L%s$%s;%s", worldPath, heightMethod, heightmapPath, heightmapType, heightDescriptor).replace('.', '/');
+		final String heightHandler = positionHeightmap ? String.join("\n",
+				String.format("\tprivate BlockPos %sHeight(%s world, Heightmap.%s type, BlockPos pos) {", weatherMethod, worldClass, heightmapType),
+				String.format("\t\tfinal BlockPos top = world.%s(type, pos);", heightMethod),
+				"\t\tfinal int y = VehicleWeatherCover.getRainBottomY(top.getX(), top.getZ(), top.getY());",
+				"\t\treturn y == top.getY() ? top : new BlockPos(top.getX(), y, top.getZ());",
+				"\t}"
+		) : String.join("\n",
+				String.format("\tprivate int %sHeight(%s world, Heightmap.%s type, int x, int z) {", weatherMethod, worldClass, heightmapType),
+				String.format("\t\treturn VehicleWeatherCover.getRainBottomY(x, z, world.%s(type, x, z));", heightMethod),
+				"\t}"
+		);
 		final String addParticleTarget;
 		if (fabric) {
 			addParticleTarget = "Lnet/minecraft/client/world/ClientWorld;addParticle(Lnet/minecraft/particle/ParticleEffect;DDDDDD)V";
@@ -145,37 +146,22 @@ public class BuildTools {
 		} else {
 			addParticleTarget = "Lnet/minecraft/client/multiplayer/ClientLevel;addParticle(Lnet/minecraft/core/particles/ParticleOptions;DDDDDD)V";
 		}
-		final String playSoundTarget;
-		final String playSoundSignature;
-		final String playSoundCall;
-		if (fabric && !oldPrecipitation) {
-			playSoundTarget = "Lnet/minecraft/client/world/ClientWorld;playSoundAtBlockCenter(Lnet/minecraft/util/math/BlockPos;Lnet/minecraft/sound/SoundEvent;Lnet/minecraft/sound/SoundCategory;FFZ)V";
-			playSoundSignature = String.format("\tprivate void %sPlaySound(%s clientWorld, BlockPos blockPos, SoundEvent soundEvent, %s soundCategory, float volume, float pitch, boolean useDistance) {", rainTickMethod, clientWorldClass, soundCategoryClass);
-			playSoundCall = "\t\tclientWorld.playSoundAtBlockCenter(blockPos, soundEvent, soundCategory, getRainVolume(volume), pitch, useDistance);";
-		} else if (legacyForge) {
-			playSoundTarget = "Lnet/minecraft/client/world/ClientWorld;playSound(Lnet/minecraft/entity/player/PlayerEntity;Lnet/minecraft/util/math/BlockPos;Lnet/minecraft/util/SoundEvent;Lnet/minecraft/util/SoundCategory;FF)V";
-			playSoundSignature = String.format("\tprivate void %sPlaySound(%s clientWorld, PlayerEntity playerEntity, BlockPos blockPos, SoundEvent soundEvent, %s soundCategory, float volume, float pitch) {", rainTickMethod, clientWorldClass, soundCategoryClass);
-			playSoundCall = "\t\tclientWorld.playSound(playerEntity, blockPos, soundEvent, soundCategory, getRainVolume(volume), pitch);";
-		} else if (fabric) {
-			playSoundTarget = "Lnet/minecraft/client/world/ClientWorld;playSound(Lnet/minecraft/util/math/BlockPos;Lnet/minecraft/sound/SoundEvent;Lnet/minecraft/sound/SoundCategory;FFZ)V";
-			playSoundSignature = String.format("\tprivate void %sPlaySound(%s clientWorld, BlockPos blockPos, SoundEvent soundEvent, %s soundCategory, float volume, float pitch, boolean useDistance) {", rainTickMethod, clientWorldClass, soundCategoryClass);
-			playSoundCall = "\t\tclientWorld.playSound(blockPos, soundEvent, soundCategory, getRainVolume(volume), pitch, useDistance);";
-		} else {
-			playSoundTarget = "Lnet/minecraft/client/multiplayer/ClientLevel;playLocalSound(Lnet/minecraft/core/BlockPos;Lnet/minecraft/sounds/SoundEvent;Lnet/minecraft/sounds/SoundSource;FFZ)V";
-			playSoundSignature = String.format("\tprivate void %sPlaySound(%s clientWorld, BlockPos blockPos, SoundEvent soundEvent, %s soundCategory, float volume, float pitch, boolean useDistance) {", rainTickMethod, clientWorldClass, soundCategoryClass);
-			playSoundCall = "\t\tclientWorld.playLocalSound(blockPos, soundEvent, soundCategory, getRainVolume(volume), pitch, useDistance);";
-		}
+		final String soundMethod = !fabric ? "playLocalSound" : majorVersion < 19 || minecraftVersion.equals("1.19.2") ? "playSound" : "playSoundAtBlockCenter";
+		final String soundPackage = fabric ? "net.minecraft.sound" : legacyForge ? "net.minecraft.util" : "net.minecraft.sounds";
+		final String clientWorldPath = fabric || legacyForge ? "net.minecraft.client.world.ClientWorld" : "net.minecraft.client.multiplayer.ClientLevel";
+		final String playSoundTarget = String.format("L%s;%s(L%s;L%s.SoundEvent;L%s.%s;FFZ)V", clientWorldPath, soundMethod, blockPosPath, soundPackage, soundPackage, soundCategoryClass).replace('.', '/');
 		FileUtils.writeStringToFile(mixinPath.resolve("WorldRendererWeatherMixin.java").toFile(), String.join("\n",
 				"package org.mtr.mixin;",
 				"",
 				fabric ? "import net.minecraft.client.render.WorldRenderer;" : legacyForge ? "import net.minecraft.client.renderer.WorldRenderer;" : "import net.minecraft.client.renderer.LevelRenderer;",
-				fabric ? "import net.minecraft.client.world.ClientWorld;" : legacyForge ? "import net.minecraft.client.world.ClientWorld;" : "import net.minecraft.client.multiplayer.ClientLevel;",
+				"import " + clientWorldPath + ";",
 				fabric ? "import net.minecraft.particle.ParticleEffect;" : legacyForge ? "import net.minecraft.particles.IParticleData;" : "import net.minecraft.core.particles.ParticleOptions;",
-				fabric || legacyForge ? "import net.minecraft.util.math.BlockPos;" : "import net.minecraft.core.BlockPos;",
-				fabric ? "import net.minecraft.sound.SoundCategory;" : legacyForge ? "import net.minecraft.util.SoundCategory;" : "import net.minecraft.sounds.SoundSource;",
-				fabric ? "import net.minecraft.sound.SoundEvent;" : legacyForge ? "import net.minecraft.util.SoundEvent;" : "import net.minecraft.sounds.SoundEvent;",
-				legacyForge ? "import net.minecraft.entity.player.PlayerEntity;" : "",
-				fabric || legacyForge ? "import net.minecraft.world.biome.Biome;" : "import net.minecraft.world.level.biome.Biome;",
+				fabric ? "import net.minecraft.particle.ParticleTypes;" : legacyForge ? "import net.minecraft.particles.ParticleTypes;" : "import net.minecraft.core.particles.ParticleTypes;",
+				"import " + blockPosPath + ";",
+				"import " + soundPackage + "." + soundCategoryClass + ";",
+				"import " + soundPackage + ".SoundEvent;",
+				"import " + worldPath + ";",
+				"import " + heightmapPath + ";",
 				"import org.mtr.mod.client.VehicleWeatherCover;",
 				"import org.spongepowered.asm.mixin.Mixin;",
 				"import org.spongepowered.asm.mixin.injection.At;",
@@ -186,21 +172,19 @@ public class BuildTools {
 				"",
 				"\tprivate static final float RAIN_VOLUME_UNDER_WEATHER_COVER = 0.35F;",
 				"",
-				String.format("\t@Redirect(method = \"%s\", at = @At(value = \"INVOKE\", target = \"%s\"))", weatherMethod, precipitationTarget),
-				precipitationMethodSignature,
-				precipitationReturn,
-				"\t}",
+				String.format("\t@Redirect(method = \"%s\", at = @At(value = \"INVOKE\", target = \"%s\"))", weatherMethod, heightTarget),
+				heightHandler,
 				"",
 				String.format("\t@Redirect(method = \"%s\", at = @At(value = \"INVOKE\", target = \"%s\"))", rainTickMethod, addParticleTarget),
 				String.format("\tprivate void %sAddParticle(%s clientWorld, %s particleEffect, double x, double y, double z, double velocityX, double velocityY, double velocityZ) {", rainTickMethod, clientWorldClass, particleClass),
-				"\t\tif (!VehicleWeatherCover.hasWeatherCoverAt(x, y, z)) {",
+				"\t\tif (particleEffect != ParticleTypes.RAIN || !VehicleWeatherCover.isRainParticleCovered(x, y, z)) {",
 				"\t\t\tclientWorld.addParticle(particleEffect, x, y, z, velocityX, velocityY, velocityZ);",
 				"\t\t}",
 				"\t}",
 				"",
 				String.format("\t@Redirect(method = \"%s\", at = @At(value = \"INVOKE\", target = \"%s\"))", rainTickMethod, playSoundTarget),
-				playSoundSignature,
-				playSoundCall,
+				String.format("\tprivate void %sPlaySound(%s clientWorld, BlockPos blockPos, SoundEvent soundEvent, %s soundCategory, float volume, float pitch, boolean useDistance) {", rainTickMethod, clientWorldClass, soundCategoryClass),
+				String.format("\t\tclientWorld.%s(blockPos, soundEvent, soundCategory, getRainVolume(volume), pitch, useDistance);", soundMethod),
 				"\t}",
 				"",
 				"\tprivate static float getRainVolume(float volume) {",
@@ -219,20 +203,8 @@ public class BuildTools {
 		return majorVersion <= 16;
 	}
 
-	private boolean isMinecraftVersion17() {
-		return majorVersion == 17;
-	}
-
-	private boolean isModernMinecraftVersion() {
-		return majorVersion >= 18;
-	}
-
 	private boolean isLegacyForge() {
 		return !isFabric() && isLegacyMinecraftVersion();
-	}
-
-	private boolean isOldPrecipitationApi() {
-		return isLegacyMinecraftVersion() || isMinecraftVersion17() || (isModernMinecraftVersion() && (majorVersion < 19 || minecraftVersion.equals("1.19.2")));
 	}
 
 	public String getFabricVersion() {

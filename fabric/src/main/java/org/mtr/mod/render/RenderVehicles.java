@@ -5,6 +5,7 @@ import com.logisticscraft.occlusionculling.util.Vec3d;
 import org.mtr.core.data.VehicleCar;
 import org.mtr.core.tool.Utilities;
 import org.mtr.core.tool.Vector;
+import org.mtr.init.ClientWeather;
 import org.mtr.libraries.it.unimi.dsi.fastutil.ints.IntObjectImmutablePair;
 import org.mtr.libraries.it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import org.mtr.libraries.it.unimi.dsi.fastutil.objects.ObjectBooleanImmutablePair;
@@ -49,6 +50,13 @@ public class RenderVehicles implements IGui {
 		// Offsets are used to render the vehicle with respect to the player position rather than the absolute world position, eliminating shaking.
 
 		final boolean canRide = !clientPlayerEntity.isSpectator();
+		final boolean mainPass = !OptimizedRenderer.renderingShadows();
+		final boolean collectWeather = mainPass && ClientWeather.hasPrecipitation(clientWorld);
+		final Vector3d worldOrigin = Vector3d.getZeroMapped();
+		final Vector3d renderOrigin = collectWeather ? clientPlayerEntity.getPos().subtract(cameraShakeOffset) : worldOrigin;
+		if (mainPass) {
+			VehicleWeatherCover.beginFrame(cameraPosition.getXMapped(), cameraPosition.getZMapped());
+		}
 
 		// Iterate all vehicles that the client knows about
 		MinecraftClientData.getInstance().vehicles.forEach(vehicle -> {
@@ -104,15 +112,29 @@ public class RenderVehicles implements IGui {
 					return () -> vehicle.persistentVehicleData.rayTracing[carNumber] = shouldRender;
 				});
 
-				if (vehicle.persistentVehicleData.rayTracing[carNumber] || VehicleRidingMovement.isRiding(vehicle.getId())) {
+				final boolean visible = vehicle.persistentVehicleData.rayTracing[carNumber] || VehicleRidingMovement.isRiding(vehicle.getId());
+				final double carSize = vehicle.persistentVehicleData.longestDimensions[carNumber];
+				final PositionAndRotation absoluteVehicleCarPositionAndRotation = vehicleCarDetails.right().right();
+				final PositionAndRotation vehicleCarRenderingPositionAndRotation = getRenderPositionAndRotation(offsetVector, offsetRotation, ridingCarPositionAndRotation, absoluteVehicleCarPositionAndRotation, cameraShakeOffset);
+				final Vector3d origin = offsetVector == null ? worldOrigin : renderOrigin;
+				final boolean checkRoof = collectWeather && VehicleWeatherCover.isNearby(vehicleCarRenderingPositionAndRotation, origin, carSize);
+				if (visible || checkRoof) {
 					CustomResourceLoader.getVehicleById(vehicle.getTransportMode(), vehicleCarDetails.left().getVehicleId(), vehicleResourceDetails -> {
 						final VehicleResource vehicleResource = vehicleResourceDetails.left();
 						final boolean fromResourcePackCreator = vehicleResourceDetails.rightBoolean() && !vehicle.getIsOnRoute();
 						final int[] scrollingDisplayIndexTracker = {0};
 
-						// Riding offset
-						final PositionAndRotation absoluteVehicleCarPositionAndRotation = vehicleCarDetails.right().right();
-						final PositionAndRotation vehicleCarRenderingPositionAndRotation = getRenderPositionAndRotation(offsetVector, offsetRotation, ridingCarPositionAndRotation, absoluteVehicleCarPositionAndRotation, cameraShakeOffset);
+						final Vector3d playerPosition = absoluteVehicleCarPositionAndRotation.transformBackwards(clientPlayerEntity.getPos(), Vector3d::rotateX, Vector3d::rotateY, Vector3d::add);
+						final int totalCars = vehicle.vehicleExtraData.immutableVehicleCars.size();
+						final VehicleResourceCache vehicleResourceCache = visible ? vehicleResource.getCachedVehicleResource(carNumber, totalCars, false) : null;
+						// Occlusion culling can hide a roof that still blocks precipitation.
+						if (checkRoof) {
+							final Vector3d localPlayer = carNumber == ridingCarNumber && offsetVector != null ? offsetVector : playerPosition;
+							VehicleWeatherCover.addCar(vehicleCarRenderingPositionAndRotation, origin, vehicleResourceCache == null ? vehicleResource.getWeatherCoverBoxes(carNumber, totalCars) : vehicleResourceCache.weatherCoverBoxes, localPlayer);
+						}
+						if (!visible) {
+							return;
+						}
 
 						// Render each bogie of the car
 						iterateWithIndex(vehicleCarDetails.right().left(), (bogieIndex, absoluteBogiePositionAndRotation) -> {
@@ -125,15 +147,11 @@ public class RenderVehicles implements IGui {
 							}
 						});
 
-						// Player position relative to the car
-						final Vector3d playerPosition = absoluteVehicleCarPositionAndRotation.transformBackwards(clientPlayerEntity.getPos(), Vector3d::rotateX, Vector3d::rotateY, Vector3d::add);
 						// A temporary list to store all floors and doorways for player movement
 						final ObjectArrayList<ObjectBooleanImmutablePair<Box>> floorsAndDoorways = new ObjectArrayList<>();
 						// Extra floors to be used to define where the gangways are
 						final GangwayMovementPositions gangwayMovementPositions1 = new GangwayMovementPositions(absoluteVehicleCarPositionAndRotation, false);
 						final GangwayMovementPositions gangwayMovementPositions2 = new GangwayMovementPositions(absoluteVehicleCarPositionAndRotation, true);
-						// Vehicle resource cache
-						final VehicleResourceCache vehicleResourceCache = vehicleResource.getCachedVehicleResource(carNumber, vehicle.vehicleExtraData.immutableVehicleCars.size(), false);
 						// Find open doorways (close to platform blocks, unlocked platform screen doors, or unlocked automatic platform gates)
 						final ObjectArrayList<ObjectDoubleImmutablePair<Box>> openDoorways;
 						if (vehicleResourceCache != null && fromResourcePackCreator) {

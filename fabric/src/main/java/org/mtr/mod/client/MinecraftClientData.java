@@ -142,6 +142,7 @@ public final class MinecraftClientData extends ClientData {
 	}
 
 	public static void reset() {
+		VehicleWeatherCover.beginFrame(0, 0);
 		MinecraftClientData.instance = new MinecraftClientData();
 		MinecraftClientData.dashboardInstance = new MinecraftClientData();
 	}
