@@ -20,6 +20,8 @@ public final class OptimizedModelWrapper {
 
 	@Nullable
 	final OptimizedModel optimizedModel;
+	@Nullable
+	final VehicleGpuCache gpuCache;
 
 	public static OptimizedModelWrapper fromMaterialGroups(@Nullable ObjectArrayList<MaterialGroupWrapper> materialGroupList) {
 		return new OptimizedModelWrapper(OptimizedRenderer.hasOptimizedRendering() && materialGroupList != null ? OptimizedModel.fromMaterialGroups(materialGroupList.stream().map(materialGroup -> materialGroup.materialGroup).filter(Objects::nonNull).collect(Collectors.toList())) : null);
@@ -29,11 +31,17 @@ public final class OptimizedModelWrapper {
 		return new OptimizedModelWrapper(OptimizedRenderer.hasOptimizedRendering() && objModels != null ? OptimizedModel.fromObjModels(objModels.stream().map(objModel -> objModel.objModel).filter(Objects::nonNull).collect(Collectors.toList())) : null);
 	}
 
-	private OptimizedModelWrapper(@Nullable OptimizedModel optimizedModel) {
+	OptimizedModelWrapper(@Nullable OptimizedModel optimizedModel) {
+		this(optimizedModel, null);
+	}
+
+	OptimizedModelWrapper(@Nullable OptimizedModel optimizedModel, @Nullable VehicleGpuCache gpuCache) {
 		this.optimizedModel = optimizedModel;
+		this.gpuCache = gpuCache;
 	}
 
 	public OptimizedModelWrapper(@Nullable OptimizedModelWrapper optimizedModel1, @Nullable OptimizedModelWrapper optimizedModel2) {
+		gpuCache = null;
 		final boolean nonNull1 = optimizedModel1 != null && optimizedModel1.optimizedModel != null;
 		final boolean nonNull2 = optimizedModel2 != null && optimizedModel2.optimizedModel != null;
 		if (OptimizedRenderer.hasOptimizedRendering()) {
@@ -72,13 +80,23 @@ public final class OptimizedModelWrapper {
 	public static final class ObjModelWrapper {
 
 		public final OptimizedModel.ObjModel objModel;
+		@Nullable
+		final VehicleGpuCache.Part gpuPart;
 
 		public ObjModelWrapper(OptimizedModel.ObjModel objModel) {
+			this(objModel, null);
+		}
+
+		ObjModelWrapper(OptimizedModel.ObjModel objModel, @Nullable VehicleGpuCache.Part gpuPart) {
 			this.objModel = objModel;
+			this.gpuPart = gpuPart;
 		}
 
 		public void addTransformation(OptimizedModel.ShaderType shaderType, double x, double y, double z, boolean flipped) {
 			objModel.addTransformation(shaderType, x, y, z, flipped);
+			if (gpuPart != null) {
+				gpuPart.addPlacement((float) x, (float) y, (float) z, flipped);
+			}
 		}
 	}
 }

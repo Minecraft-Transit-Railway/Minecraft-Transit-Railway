@@ -11,6 +11,8 @@ import org.mtr.mapping.mapper.ResourceManagerHelper;
 import org.mtr.mod.Init;
 import org.mtr.mod.Keys;
 import org.mtr.mod.config.Config;
+import org.mtr.mod.render.ExternalInstancedModelRegistry;
+import org.mtr.mod.render.GpuObjCompat;
 import org.mtr.mod.resource.*;
 
 import java.io.InputStream;
@@ -84,6 +86,9 @@ public class CustomResourceLoader {
 		OBJECTS_CACHE.clear();
 		LIFTS.clear();
 		LIFTS_CACHE.clear();
+		ExternalInstancedModelRegistry.handleRendererReload();
+		GpuObjModelRegistry.clear();
+		GpuObjCompat.reset();
 		DynamicTextureCache.instance.reload();
 		TEST_DURATION = 0;
 

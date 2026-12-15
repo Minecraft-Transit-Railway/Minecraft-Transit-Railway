@@ -6,10 +6,14 @@ import org.mtr.libraries.it.unimi.dsi.fastutil.objects.Object2ObjectAVLTreeMap;
 import org.mtr.libraries.it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import org.mtr.mapping.holder.Identifier;
 import org.mtr.mapping.mapper.OptimizedModel;
+import org.mtr.mapping.render.model.RawMesh;
+import org.mtr.mapping.render.obj.ObjModelLoader;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -41,6 +45,16 @@ public final class ModelResourceLoader {
 					null, true, flipTextureV
 			));
 		}
+	}
+
+	// 1.16.5 has no ObjModel.loadRawModel. Use the common loader with the same null atlas as loadModel.
+	static Map<String, List<RawMesh>> loadRawModel(String modelResource, Identifier textureId, ResourceProvider resourceProvider) {
+		return ObjModelLoader.loadModel(
+				resourceProvider.get(CustomResourceTools.formatIdentifierWithDefault(modelResource, "obj")),
+				mtlString -> resourceProvider.get(CustomResourceTools.getResourceFromSamePath(modelResource, mtlString, "mtl")),
+				textureString -> StringUtils.isEmpty(textureString) ? OptimizedModelWrapper.WHITE_TEXTURE : StringUtils.equals(textureString, "default.png") ? textureId : CustomResourceTools.getResourceFromSamePath(modelResource, textureString, "png"),
+				null, true
+		);
 	}
 
 	public static ObjectArrayList<String> getModelParts(String name, String content) {

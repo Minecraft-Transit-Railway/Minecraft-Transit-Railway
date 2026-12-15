@@ -176,33 +176,37 @@ public final class ModelPropertiesPart extends ModelPropertiesPartSchema impleme
 			PositionDefinitions positionDefinitionsObject,
 			Object2ObjectOpenHashMap<PartCondition, Object2ObjectOpenHashMap<RenderStage, ObjectArrayList<OptimizedModelWrapper.ObjModelWrapper>>> objModelsForPartConditionAndRenderStage,
 			Object2ObjectOpenHashMap<PartCondition, Object2ObjectOpenHashMap<RenderStage, ObjectArrayList<OptimizedModelWrapper.ObjModelWrapper>>> objModelsForPartConditionAndRenderStageDoorsClosed,
-			double modelYOffset
+			double modelYOffset,
+			@Nullable Supplier<GpuObjModelWrapper> gpuSource
 	) {
 		final ObjectArrayList<OptimizedModelWrapper.ObjModelWrapper> objModels = new ObjectArrayList<>();
 		final MutableBox mutableBox = new MutableBox();
-		final Supplier<OptimizedModelWrapper> optimizedModelDoor;
+		final boolean candidate = gpuSource != null && type == PartType.NORMAL && !isDoor() && (renderStage == RenderStage.EXTERIOR || renderStage == RenderStage.INTERIOR);
 
 		names.forEach(name -> {
 			final OptimizedModel.ObjModel objModel = nameToObjModels.get(name);
 			if (objModel != null) {
-				objModels.add(new OptimizedModelWrapper.ObjModelWrapper(objModel));
+				objModels.add(new OptimizedModelWrapper.ObjModelWrapper(objModel, candidate ? new VehicleGpuCache.Part(gpuSource, name, renderStage) : null));
 				mutableBox.add(new Box(-objModel.getMinX(), -objModel.getMinY(), -objModel.getMinZ(), -objModel.getMaxX(), -objModel.getMaxY(), -objModel.getMaxZ()));
 			}
 		});
 
-		optimizedModelDoor = () -> isDoor() ? OptimizedModelWrapper.fromObjModels(objModels) : null;
+		final int initialSize = partDetailsList.size();
+		if (type == PartType.NORMAL) {
+			positionDefinitions.forEach(positionDefinitionName -> positionDefinitionsObject.getPositionDefinition(positionDefinitionName, (positions, positionsFlipped) ->
+					iteratePositions(positions, positionsFlipped, (x, y, z, flipped) -> {
+						objModels.forEach(objModel -> objModel.addTransformation(renderStage.shaderType, (x + doorAnimationType.getDoorAnimationX(doorXMultiplier, flipped, 0)) / 16, y / 16 - modelYOffset, (z + doorAnimationType.getDoorAnimationZ(doorZMultiplier, flipped, 0, false)) / 16, flipped));
+						partDetailsList.add(new PartDetails(new ObjectArrayList<>(), isDoor() ? OptimizedModelWrapper.fromObjModels(objModels) : null, addBox(mutableBox.get(), x, y, z, flipped), x, y, z, flipped));
+					})));
+		}
 
-		positionDefinitions.forEach(positionDefinitionName -> positionDefinitionsObject.getPositionDefinition(positionDefinitionName, (positions, positionsFlipped) -> {
-			if (type == PartType.NORMAL) {
-				iteratePositions(positions, positionsFlipped, (x, y, z, flipped) -> {
-					if (!isDoor()) {
-						addObjModelPosition(objModels, objModelsForPartConditionAndRenderStage, x, y, z, flipped, modelYOffset);
-					}
-					addObjModelPosition(objModels, objModelsForPartConditionAndRenderStageDoorsClosed, x, y, z, flipped, modelYOffset);
-					partDetailsList.add(new PartDetails(new ObjectArrayList<>(), optimizedModelDoor.get(), addBox(mutableBox.get(), x, y, z, flipped), x, y, z, flipped));
-				});
+		// Each ObjModel already contains all its placements. Share it between door states.
+		if (partDetailsList.size() > initialSize && !objModels.isEmpty()) {
+			if (!isDoor()) {
+				addObjModels(objModels, objModelsForPartConditionAndRenderStage);
 			}
-		}));
+			addObjModels(objModels, objModelsForPartConditionAndRenderStageDoorsClosed);
+		}
 	}
 
 	public void render(Identifier texture, StoredMatrixTransformations storedMatrixTransformations, @Nullable VehicleExtension vehicle, int carNumber, int[] scrollingDisplayIndexTracker, int light, ObjectArrayList<ObjectDoubleImmutablePair<Box>> openDoorways, boolean fromResourcePackCreator) {
@@ -526,17 +530,12 @@ public final class ModelPropertiesPart extends ModelPropertiesPartSchema impleme
 		}, Object2ObjectOpenHashMap::new));
 	}
 
-	private void addObjModelPosition(
+	private void addObjModels(
 			ObjectArrayList<OptimizedModelWrapper.ObjModelWrapper> objModels,
-			Object2ObjectOpenHashMap<PartCondition, Object2ObjectOpenHashMap<RenderStage, ObjectArrayList<OptimizedModelWrapper.ObjModelWrapper>>> objModelsForPartConditionAndRenderStage,
-			double x, double y, double z, boolean flipped, double modelYOffset
+			Object2ObjectOpenHashMap<PartCondition, Object2ObjectOpenHashMap<RenderStage, ObjectArrayList<OptimizedModelWrapper.ObjModelWrapper>>> destination
 	) {
-		objModels.forEach(objModel -> Data.put(objModelsForPartConditionAndRenderStage, condition, renderStage, oldValue -> {
-			final ObjectArrayList<OptimizedModelWrapper.ObjModelWrapper> newObjModels = oldValue == null ? new ObjectArrayList<>() : oldValue;
-			objModel.addTransformation(renderStage.shaderType, (x + doorAnimationType.getDoorAnimationX(doorXMultiplier, flipped, 0)) / 16, y / 16 - modelYOffset, (z + doorAnimationType.getDoorAnimationZ(doorZMultiplier, flipped, 0, false)) / 16, flipped);
-			newObjModels.add(objModel);
-			return newObjModels;
-		}, Object2ObjectOpenHashMap::new));
+		destination.computeIfAbsent(condition, key -> new Object2ObjectOpenHashMap<>())
+				.computeIfAbsent(renderStage, key -> new ObjectArrayList<>()).addAll(objModels);
 	}
 
 	private String formatText(Vehicle vehicle) {

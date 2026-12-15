@@ -108,6 +108,21 @@ public class MainRenderer extends EntityRenderer<EntityRendering> implements IGu
 			ArrivalsCacheClient.INSTANCE.tick();
 		}
 
+		final boolean instancing = GpuObjCompat.beginFrame(offset, graphicsHolder);
+		try {
+			renderModels(graphicsHolder, offset, clientPlayerEntity, millisElapsed);
+			if (instancing) {
+				GpuObjRenderer.INSTANCE.renderOpaque();
+			}
+		} finally {
+			if (instancing) {
+				GpuObjCompat.endFrame();
+			}
+		}
+		CustomResourceLoader.OPTIMIZED_RENDERER_WRAPPER.render(!Config.getClient().getHideTranslucentParts());
+	}
+
+	private static void renderModels(GraphicsHolder graphicsHolder, Vector3d offset, ClientPlayerEntity clientPlayerEntity, long millisElapsed) {
 		final Vector3d cameraShakeOffset = clientPlayerEntity.getPos().subtract(offset);
 		RenderVehicles.render(millisElapsed, cameraShakeOffset);
 		RenderLifts.render(millisElapsed, cameraShakeOffset);
@@ -162,8 +177,6 @@ public class MainRenderer extends EntityRenderer<EntityRendering> implements IGu
 				});
 			}
 		}
-
-		CustomResourceLoader.OPTIMIZED_RENDERER_WRAPPER.render(!Config.getClient().getHideTranslucentParts());
 	}
 
 	public static void scheduleRender(@Nullable Identifier identifier, boolean priority, QueuedRenderLayer queuedRenderLayer, BiConsumer<GraphicsHolder, Vector3d> callback) {

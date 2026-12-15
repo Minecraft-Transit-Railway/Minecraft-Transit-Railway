@@ -33,6 +33,7 @@ import org.mtr.mod.item.ItemDriverKey;
 import org.mtr.mod.packet.PacketRequestData;
 import org.mtr.mod.render.*;
 import org.mtr.mod.resource.CachedResource;
+import org.mtr.mod.resource.GpuObjModelRegistry;
 import org.mtr.mod.screen.BetaWarningScreen;
 import org.mtr.mod.servlet.ClientServlet;
 import org.mtr.mod.servlet.ResourcePackCreatorOperationServlet;
@@ -397,6 +398,7 @@ public final class InitClient {
 				webserver = null;
 			}
 			serverPort = 0;
+			GpuObjModelRegistry.clear();
 		});
 
 		REGISTRY_CLIENT.eventRegistryClient.registerStartClientTick(() -> {
@@ -406,6 +408,7 @@ public final class InitClient {
 			gameMillis += millisElapsed;
 			CachedResource.tick();
 			BetaWarningScreen.handle();
+			GpuObjModelRegistry.expireUnused();
 
 			final ClientWorld clientWorld = MinecraftClient.getInstance().getWorldMapped();
 			if (clientWorld != null) {
