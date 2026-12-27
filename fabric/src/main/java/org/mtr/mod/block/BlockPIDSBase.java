@@ -50,10 +50,12 @@ public abstract class BlockPIDSBase extends BlockExtension implements DirectionH
 		private final String[] messages;
 		private final boolean[] hideArrivalArray;
 		private final LongAVLTreeSet platformIds = new LongAVLTreeSet();
+		private final LongAVLTreeSet routeIds = new LongAVLTreeSet();
 		private int displayPage;
 		private static final String KEY_MESSAGE = "message";
 		private static final String KEY_HIDE_ARRIVAL = "hide_arrival";
 		private static final String KEY_PLATFORM_IDS = "platform_ids";
+		private static final String KEY_ROUTE_IDS = "route_ids";
 		private static final String KEY_DISPLAY_PAGE = "display_page";
 
 		public BlockEntityBase(int maxArrivals, BiPredicate<World, BlockPos> canStoreData, BiFunction<World, BlockPos, BlockPos> getBlockPosWithData, BlockEntityType<?> type, BlockPos pos, BlockState state) {
@@ -81,6 +83,12 @@ public abstract class BlockPIDSBase extends BlockExtension implements DirectionH
 				platformIds.add(platformId);
 			}
 
+			routeIds.clear();
+			final long[] routeIdsArray = compoundTag.getLongArray(KEY_ROUTE_IDS);
+			for (final long routeId : routeIdsArray) {
+				routeIds.add(routeId);
+			}
+
 			displayPage = compoundTag.getInt(KEY_DISPLAY_PAGE);
 		}
 
@@ -91,14 +99,17 @@ public abstract class BlockPIDSBase extends BlockExtension implements DirectionH
 				compoundTag.putBoolean(KEY_HIDE_ARRIVAL + i, hideArrivalArray[i]);
 			}
 			compoundTag.putLongArray(KEY_PLATFORM_IDS, new ArrayList<>(platformIds));
+			compoundTag.putLongArray(KEY_ROUTE_IDS, new ArrayList<>(routeIds));
 			compoundTag.putInt(KEY_DISPLAY_PAGE, displayPage);
 		}
 
-		public void setData(String[] messages, boolean[] hideArrivalArray, LongAVLTreeSet platformIds, int displayPage) {
+		public void setData(String[] messages, boolean[] hideArrivalArray, LongAVLTreeSet platformIds, LongAVLTreeSet routeIds, int displayPage) {
 			System.arraycopy(messages, 0, this.messages, 0, Math.min(messages.length, this.messages.length));
 			System.arraycopy(hideArrivalArray, 0, this.hideArrivalArray, 0, Math.min(hideArrivalArray.length, this.hideArrivalArray.length));
 			this.platformIds.clear();
 			this.platformIds.addAll(platformIds);
+			this.routeIds.clear();
+			this.routeIds.addAll(routeIds);
 			this.displayPage = displayPage;
 			markDirty2();
 		}
@@ -109,6 +120,10 @@ public abstract class BlockPIDSBase extends BlockExtension implements DirectionH
 
 		public LongAVLTreeSet getPlatformIds() {
 			return platformIds;
+		}
+
+		public LongAVLTreeSet getRouteIds() {
+			return routeIds;
 		}
 
 		public String getMessage(int index) {

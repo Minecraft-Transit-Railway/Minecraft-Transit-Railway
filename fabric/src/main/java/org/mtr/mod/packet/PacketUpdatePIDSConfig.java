@@ -17,6 +17,7 @@ public final class PacketUpdatePIDSConfig extends PacketHandler {
 	private final String[] messages;
 	private final boolean[] hideArrivalArray;
 	private final LongAVLTreeSet platformIds;
+	private final LongAVLTreeSet routeIds;
 	private final int displayPage;
 
 	public PacketUpdatePIDSConfig(PacketBufferReceiver packetBufferReceiver) {
@@ -39,14 +40,21 @@ public final class PacketUpdatePIDSConfig extends PacketHandler {
 			platformIds.add(packetBufferReceiver.readLong());
 		}
 
+		final int routeIdCount = packetBufferReceiver.readInt();
+		routeIds = new LongAVLTreeSet();
+		for (int i = 0; i < routeIdCount; i++) {
+			routeIds.add(packetBufferReceiver.readLong());
+		}
+
 		displayPage = packetBufferReceiver.readInt();
 	}
 
-	public PacketUpdatePIDSConfig(BlockPos blockPos, String[] messages, boolean[] hideArrivalArray, LongAVLTreeSet platformIds, int displayPage) {
+	public PacketUpdatePIDSConfig(BlockPos blockPos, String[] messages, boolean[] hideArrivalArray, LongAVLTreeSet platformIds, LongAVLTreeSet routeIds, int displayPage) {
 		this.blockPos = blockPos;
 		this.messages = messages;
 		this.hideArrivalArray = hideArrivalArray;
 		this.platformIds = platformIds;
+		this.routeIds = routeIds;
 		this.displayPage = displayPage;
 	}
 
@@ -65,6 +73,8 @@ public final class PacketUpdatePIDSConfig extends PacketHandler {
 
 		packetBufferSender.writeInt(platformIds.size());
 		platformIds.forEach(packetBufferSender::writeLong);
+		packetBufferSender.writeInt(routeIds.size());
+		routeIds.forEach(packetBufferSender::writeLong);
 		packetBufferSender.writeInt(displayPage);
 	}
 
@@ -76,7 +86,7 @@ public final class PacketUpdatePIDSConfig extends PacketHandler {
 
 		final BlockEntity entity = serverPlayerEntity.getEntityWorld().getBlockEntity(blockPos);
 		if (entity != null && entity.data instanceof BlockPIDSBase.BlockEntityBase) {
-			((BlockPIDSBase.BlockEntityBase) entity.data).setData(messages, hideArrivalArray, platformIds, displayPage);
+			((BlockPIDSBase.BlockEntityBase) entity.data).setData(messages, hideArrivalArray, platformIds, routeIds, displayPage);
 		}
 	}
 }

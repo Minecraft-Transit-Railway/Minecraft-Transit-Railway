@@ -33,15 +33,17 @@ public class PIDSConfigScreen extends ScreenExtension implements IGui {
 	private final MutableText hideArrivalText = TranslationProvider.GUI_MTR_HIDE_ARRIVAL.getMutableText();
 	private final CheckboxWidgetExtension selectAllCheckbox;
 	private final ButtonWidgetExtension filterButton;
+	private final ButtonWidgetExtension routeFilterButton;
 	private final TexturedButtonWidgetExtension buttonPrevPage;
 	private final TexturedButtonWidgetExtension buttonNextPage;
 	private final LongAVLTreeSet filterPlatformIds;
+	private final LongAVLTreeSet filterRouteIds;
 	private final int displayPage;
 	private final int maxArrivals;
 	private int page = 0;
 
 	private static final int MAX_MESSAGE_LENGTH = 2048;
-	private static final int TEXT_FIELDS_Y_OFFSET = SQUARE_SIZE * 8 + TEXT_FIELD_PADDING / 2;
+	private static final int TEXT_FIELDS_Y_OFFSET = SQUARE_SIZE * 10 + TEXT_FIELD_PADDING / 2;
 
 	public PIDSConfigScreen(BlockPos blockPos, int maxArrivals) {
 		super();
@@ -75,11 +77,13 @@ public class PIDSConfigScreen extends ScreenExtension implements IGui {
 		final ClientWorld clientWorld = MinecraftClient.getInstance().getWorldMapped();
 		if (clientWorld == null) {
 			filterPlatformIds = new LongAVLTreeSet();
+			filterRouteIds = new LongAVLTreeSet();
 			displayPage = 0;
 		} else {
 			final BlockEntity blockEntity = clientWorld.getBlockEntity(blockPos);
 			if (blockEntity != null && blockEntity.data instanceof BlockPIDSBase.BlockEntityBase) {
 				filterPlatformIds = ((BlockPIDSBase.BlockEntityBase) blockEntity.data).getPlatformIds();
+				filterRouteIds = ((BlockPIDSBase.BlockEntityBase) blockEntity.data).getRouteIds();
 				for (int i = 0; i < maxArrivals; i++) {
 					messages[i] = ((BlockPIDSBase.BlockEntityBase) blockEntity.data).getMessage(i);
 					hideArrivalArray[i] = ((BlockPIDSBase.BlockEntityBase) blockEntity.data).getHideArrival(i);
@@ -87,11 +91,16 @@ public class PIDSConfigScreen extends ScreenExtension implements IGui {
 				displayPage = ((BlockPIDSBase.BlockEntityBase) blockEntity.data).getDisplayPage();
 			} else {
 				filterPlatformIds = new LongAVLTreeSet();
+				filterRouteIds = new LongAVLTreeSet();
 				displayPage = 0;
 			}
 		}
 
 		filterButton = getPlatformFilterButton(blockPos, selectAllCheckbox, filterPlatformIds, this);
+		routeFilterButton = new ButtonWidgetExtension(0, 0, 0, SQUARE_SIZE, button -> {
+			final ObjectArrayList<DashboardListItem> routes = MinecraftClientData.getInstance().simplifiedRoutes.stream().map(simplifiedRoute -> new DashboardListItem(simplifiedRoute.getId(), simplifiedRoute.getName(), simplifiedRoute.getColor())).sorted().collect(Collectors.toCollection(ObjectArrayList::new));
+			MinecraftClient.getInstance().openScreen(new Screen(new DashboardListSelectorScreen(new ObjectImmutableList<>(routes), filterRouteIds, false, false, this)));
+		});
 		displayPageInput = new TextFieldWidgetExtension(0, 0, 0, SQUARE_SIZE, 3, TextCase.DEFAULT, "\\D", "1");
 	}
 
@@ -109,14 +118,18 @@ public class PIDSConfigScreen extends ScreenExtension implements IGui {
 		filterButton.setMessage2(new Text(TextHelper.translatable("selectWorld.edit").data));
 		addChild(new ClickableWidget(filterButton));
 
-		IDrawing.setPositionAndWidth(displayPageInput, SQUARE_SIZE + TEXT_FIELD_PADDING / 2, SQUARE_SIZE * 5 + TEXT_FIELD_PADDING / 2, PANEL_WIDTH / 2 - TEXT_FIELD_PADDING);
+		IDrawing.setPositionAndWidth(routeFilterButton, SQUARE_SIZE, SQUARE_SIZE * 5, PANEL_WIDTH / 2);
+		routeFilterButton.setMessage2(new Text(TextHelper.translatable("selectWorld.edit").data));
+		addChild(new ClickableWidget(routeFilterButton));
+
+		IDrawing.setPositionAndWidth(displayPageInput, SQUARE_SIZE + TEXT_FIELD_PADDING / 2, SQUARE_SIZE * 7 + TEXT_FIELD_PADDING / 2, PANEL_WIDTH / 2 - TEXT_FIELD_PADDING);
 		displayPageInput.setText2(String.valueOf(displayPage + 1));
 		addChild(new ClickableWidget(displayPageInput));
 
-		IDrawing.setPositionAndWidth(buttonPrevPage, customMessageWidth, SQUARE_SIZE * 7, SQUARE_SIZE);
+		IDrawing.setPositionAndWidth(buttonPrevPage, customMessageWidth, SQUARE_SIZE * 9, SQUARE_SIZE);
 		addChild(new ClickableWidget(buttonPrevPage));
 
-		IDrawing.setPositionAndWidth(buttonNextPage, customMessageWidth + SQUARE_SIZE * 3, SQUARE_SIZE * 7, SQUARE_SIZE);
+		IDrawing.setPositionAndWidth(buttonNextPage, customMessageWidth + SQUARE_SIZE * 3, SQUARE_SIZE * 9, SQUARE_SIZE);
 		addChild(new ClickableWidget(buttonNextPage));
 
 		for (int i = 0; i < textFieldMessages.length; i++) {
@@ -171,19 +184,20 @@ public class PIDSConfigScreen extends ScreenExtension implements IGui {
 		} catch (Exception e) {
 			Init.LOGGER.error("", e);
 		}
-		InitClient.REGISTRY_CLIENT.sendPacketToServer(new PacketUpdatePIDSConfig(blockPos, messages, hideArrivalArray, filterPlatformIds, displayPage));
+		InitClient.REGISTRY_CLIENT.sendPacketToServer(new PacketUpdatePIDSConfig(blockPos, messages, hideArrivalArray, filterPlatformIds, filterRouteIds, displayPage));
 		super.onClose2();
 	}
 
 	@Override
 	public void render(GraphicsHolder graphicsHolder, int mouseX, int mouseY, float delta) {
 		renderBackground(graphicsHolder);
-		graphicsHolder.drawText(TranslationProvider.GUI_MTR_DISPLAY_PAGE.getMutableText(), SQUARE_SIZE, SQUARE_SIZE * 4 + TEXT_PADDING, ARGB_WHITE, false, GraphicsHolder.getDefaultLight());
+		graphicsHolder.drawText(TranslationProvider.GUI_MTR_FILTERED_ROUTES.getMutableText(filterRouteIds.size()), SQUARE_SIZE, SQUARE_SIZE * 4 + TEXT_PADDING, ARGB_WHITE, false, GraphicsHolder.getDefaultLight());
+		graphicsHolder.drawText(TranslationProvider.GUI_MTR_DISPLAY_PAGE.getMutableText(), SQUARE_SIZE, SQUARE_SIZE * 6 + TEXT_PADDING, ARGB_WHITE, false, GraphicsHolder.getDefaultLight());
 		graphicsHolder.drawText(TranslationProvider.GUI_MTR_FILTERED_PLATFORMS.getMutableText(selectAllCheckbox.isChecked2() ? 0 : filterPlatformIds.size()), SQUARE_SIZE, SQUARE_SIZE * 2 + TEXT_PADDING, ARGB_WHITE, false, GraphicsHolder.getDefaultLight());
-		graphicsHolder.drawText(messageText, SQUARE_SIZE, SQUARE_SIZE * 7 + TEXT_PADDING, ARGB_WHITE, false, GraphicsHolder.getDefaultLight());
+		graphicsHolder.drawText(messageText, SQUARE_SIZE, SQUARE_SIZE * 9 + TEXT_PADDING, ARGB_WHITE, false, GraphicsHolder.getDefaultLight());
 		final int maxPages = getMaxPages();
 		if (maxPages > 1) {
-			graphicsHolder.drawCenteredText(String.format("%s/%s", page + 1, maxPages), SQUARE_SIZE * 3 + GraphicsHolder.getTextWidth(messageText) + TEXT_PADDING, SQUARE_SIZE * 7 + TEXT_PADDING, ARGB_WHITE);
+			graphicsHolder.drawCenteredText(String.format("%s/%s", page + 1, maxPages), SQUARE_SIZE * 3 + GraphicsHolder.getTextWidth(messageText) + TEXT_PADDING, SQUARE_SIZE * 9 + TEXT_PADDING, ARGB_WHITE);
 		}
 		super.render(graphicsHolder, mouseX, mouseY, delta);
 	}
