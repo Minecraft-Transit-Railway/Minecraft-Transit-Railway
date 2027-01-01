@@ -26,7 +26,6 @@ import org.mtr.mod.servlet.ResourcePackCreatorOperationServlet;
 
 import javax.annotation.Nullable;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -495,12 +494,12 @@ public class RenderVehicles implements IGui {
 		});
 	}
 
-	private static int getLightConnection(ClientWorld clientWorld, Vector position, Vector3d offset, AtomicInteger cache) {
-		if (cache.get() == -1) {
+	private static int getLightConnection(ClientWorld clientWorld, Vector position, Vector3d offset, int[] cache) {
+		if (cache[0] == -1) {
 			BlockPos blockPosConnection = Init.newBlockPos(position.x + offset.getXMapped(), position.y + 1 + offset.getYMapped(), position.z + offset.getZMapped());
-			cache.set(LightmapTextureManager.pack(clientWorld.getLightLevel(LightType.getBlockMapped(), blockPosConnection), clientWorld.getLightLevel(LightType.getSkyMapped(), blockPosConnection)));
+			cache[0] = LightmapTextureManager.pack(clientWorld.getLightLevel(LightType.getBlockMapped(), blockPosConnection), clientWorld.getLightLevel(LightType.getSkyMapped(), blockPosConnection));
 		}
-		return cache.get();
+		return cache[0];
 	}
 
 	private static void renderConnection(
@@ -533,7 +532,7 @@ public class RenderVehicles implements IGui {
 			final Vector position7 = previousConnectionPositions.position3;
 			final Vector position8 = previousConnectionPositions.position4;
 
-			final AtomicInteger lightConnectionCache = new AtomicInteger(-1);
+			final int[] lightConnectionCache = new int[]{-1};
 			final Vector3d zeroVector = Vector3d.getZeroMapped();
 
 			MainRenderer.scheduleRender(outerSideTexture, false, QueuedRenderLayer.EXTERIOR, (graphicsHolder, offset) -> {
