@@ -39,6 +39,8 @@ public abstract class BlockTrainSensorBase extends BlockExtension implements Blo
 
 		private boolean stoppedOnly;
 		private boolean movingOnly;
+		// If BE is out of range, isSynced will false. Don't trigger in that case, as we don't know the filter condition.
+		private boolean isSynced;
 		private final LongAVLTreeSet filterRouteIds = new LongAVLTreeSet();
 		private static final String KEY_ROUTE_IDS = "route_ids";
 		private static final String KEY_STOPPED_ONLY = "stopped_only";
@@ -56,6 +58,7 @@ public abstract class BlockTrainSensorBase extends BlockExtension implements Blo
 			}
 			stoppedOnly = compoundTag.getBoolean(KEY_STOPPED_ONLY);
 			movingOnly = compoundTag.getBoolean(KEY_MOVING_ONLY);
+			isSynced = true;
 		}
 
 		@Override
@@ -66,6 +69,10 @@ public abstract class BlockTrainSensorBase extends BlockExtension implements Blo
 		}
 
 		public boolean matchesFilter(long routeId, double speed) {
+			if(!this.isSynced) {
+				return false;
+			}
+
 			if (!filterRouteIds.isEmpty() && !filterRouteIds.contains(routeId)) {
 				return false;
 			} else {
