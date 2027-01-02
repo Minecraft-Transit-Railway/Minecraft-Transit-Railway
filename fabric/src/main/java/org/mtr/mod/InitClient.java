@@ -1,5 +1,9 @@
 package org.mtr.mod;
 
+import org.mtr.mod.packet.PacketFetchPoints;
+
+import org.mtr.core.operation.PointsRequest;
+
 import org.mtr.core.data.Depot;
 import org.mtr.core.data.Platform;
 import org.mtr.core.data.Position;
@@ -53,6 +57,8 @@ public final class InitClient {
 	private static long gameMillis = 0;
 	private static long lastPlayedTrainSoundsMillis = 0;
 	private static long lastUpdatePacketMillis = 0;
+	private static long lastPointsRequestMillis = 0;
+	private static final long POINTS_REQUEST_INTERVAL = 250;
 	private static Runnable movePlayer;
 	private static ClientWorld lastClientWorld;
 
@@ -429,6 +435,14 @@ public final class InitClient {
 
 			BlockTrainAnnouncer.processQueue();
 			ResourcePackCreatorOperationServlet.tick(millisElapsed);
+
+			RenderPoints.tickInteraction();
+
+			// Fetch the state of nearby points a few times a second, so their blades animate in step with the server
+			if (MinecraftClient.getInstance().getPlayerMapped() != null && System.currentTimeMillis() - lastPointsRequestMillis >= POINTS_REQUEST_INTERVAL && MinecraftClientData.getInstance().pointsManager.size() > 0) {
+				lastPointsRequestMillis = System.currentTimeMillis();
+				REGISTRY_CLIENT.sendPacketToServer(new PacketFetchPoints(new PointsRequest(Init.blockPosToPosition(MinecraftClient.getInstance().getGameRendererMapped().getCamera().getBlockPos()), MinecraftClientHelper.getRenderDistance() * 16L)));
+			}
 
 			// If player is moving, send a request every 0.5 seconds to the server to fetch any new nearby data
 			final ClientPlayerEntity clientPlayerEntity = MinecraftClient.getInstance().getPlayerMapped();

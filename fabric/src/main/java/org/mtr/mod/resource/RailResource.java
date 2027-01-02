@@ -65,6 +65,14 @@ public final class RailResource extends RailResourceSchema implements StoredMode
 		return repeatInterval;
 	}
 
+	public String getModelResource() {
+		return modelResource;
+	}
+
+	public String getTextureResource() {
+		return textureResource;
+	}
+
 	public double getModelYOffset() {
 		return modelYOffset;
 	}
